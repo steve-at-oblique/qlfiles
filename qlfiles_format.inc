@@ -1,0 +1,276 @@
+;==============================================================================
+; QL Files
+;==============================================================================
+; File:        qlfiles_format.inc
+; Author:      Steve Jennen
+; Copyright:   (c) 2026 Steve Jennen
+; License:     BSD 2-Clause
+; SPDX-License-Identifier: BSD-2-Clause
+;
+; Formats display strings in caller-owned buffers. Decimal and calendar
+; conversion use the approach in QLbits' LS.
+;==============================================================================
+
+SECONDS_DAY     equ     86400
+SECONDS_YEAR    equ     365*SECONDS_DAY
+QL_EPOCH_YEAR   equ     1961
+
+;------------------------------------------------------------------------------
+; format_name
+; Input: A0 name bytes, A1 buffer; D0.W byte length, D1.W column allowance.
+; Output: D0.W displayed byte count, A1 advanced. Modifies D0-D3, A0-A1
+; and CCR. The allowance is at least three columns. Replace control bytes
+; for display so console escapes cannot change the layout.
+;------------------------------------------------------------------------------
+format_name:
+        move.w  d0,d2
+        cmp.w   d1,d0
+        bls.s   .fits
+        move.w  d1,d0
+        move.w  d1,d2
+        subq.w  #3,d2
+        moveq   #1,d1
+        bra.s   .copy
+.fits:
+        moveq   #0,d1
+.copy:
+        tst.w   d2
+        beq.s   .check_ellipsis
+.next:
+        move.b  (a0)+,d3
+        cmpi.b  #' ',d3
+        blo.s   .control
+        cmpi.b  #$7f,d3
+        bne.s   .put
+.control:
+        moveq   #'?',d3
+.put:
+        move.b  d3,(a1)+
+        subq.w  #1,d2
+        bne.s   .next
+.check_ellipsis:
+        tst.w   d1
+        beq.s   .done
+        move.b  #'.',(a1)+
+        move.b  #'.',(a1)+
+        move.b  #'.',(a1)+
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; format_uint
+; Input: D0.L unsigned value, A1 buffer of at least ten writable bytes.
+; Output: A1 points after the digits. Modifies D0-D3, A0-A1 and CCR.
+; 68000 DIVU cannot produce the full quotient for a large 32-bit value.
+; Subtract per decimal place so each digit takes at most nine iterations.
+;------------------------------------------------------------------------------
+format_uint:
+        lea     decimal_places(pc),a0
+        moveq   #8,d3
+        moveq   #0,d2                          ; whether a digit has been written
+.place:
+        moveq   #'0',d1
+.subtract:
+        cmp.l   (a0),d0
+        blo.s   .digit
+        sub.l   (a0),d0
+        addq.b  #1,d1
+        bra.s   .subtract
+.digit:
+        addq.l  #4,a0
+        cmpi.b  #'0',d1
+        bne.s   .start
+        tst.b   d2
+        beq.s   .next
+.start:
+        st      d2
+        move.b  d1,(a1)+
+.next:
+        dbra    d3,.place
+        addi.b  #'0',d0
+        move.b  d0,(a1)+
+        rts
+
+;------------------------------------------------------------------------------
+; format_error_reason
+; Input: D0.L error result. Output: A0 counted message, or zero if the
+; caller should display the code. Modifies A0 and CCR, preserves the result.
+;------------------------------------------------------------------------------
+format_error_reason:
+        lea     error_not_found(pc),a0
+        cmpi.l  #ERR_FDNF,d0
+        beq.s   .done
+        lea     error_exists(pc),a0
+        cmpi.l  #ERR_FEX,d0
+        beq.s   .done
+        lea     error_in_use(pc),a0
+        cmpi.l  #ERR_FDIU,d0
+        beq.s   .done
+        lea     error_not_empty(pc),a0
+        cmpi.l  #DELETE_NOT_EMPTY,d0
+        beq.s   .done
+        lea     error_favorite_changed(pc),a0
+        cmpi.l  #FAVORITE_CHANGED,d0
+        beq.s   .done
+        suba.l  a0,a0
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; format_error_number
+; Input: D0.L error result, A0 counted prefix, A1 destination with room for
+; the prefix and 11 bytes. Output: A1 after the signed error number.
+; Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+format_error_number:
+        move.l  d0,-(sp)
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        move.l  (sp)+,d0
+        bpl     format_uint
+        move.b  #'-',(a1)+
+        neg.l   d0
+        bra     format_uint
+
+error_not_found:
+        dc.w    .end-error_not_found-2
+        dc.b    'Item not found.'
+.end:
+        even
+error_exists:
+        dc.w    .end-error_exists-2
+        dc.b    'Name already exists or conflicts.'
+.end:
+        even
+error_in_use:
+        dc.w    .end-error_in_use-2
+        dc.b    'File or device in use.'
+.end:
+        even
+error_not_empty:
+        dc.w    .end-error_not_empty-2
+        dc.b    'Folder is not empty.'
+.end:
+        even
+error_favorite_changed:
+        dc.w    .end-error_favorite_changed-2
+        dc.b    'Favorite changed in another window.'
+.end:
+        even
+
+;------------------------------------------------------------------------------
+; format_size
+; Input: D0.L unsigned byte count, A1 buffer of at least 13 bytes.
+; Output: A1 after the comma-separated number. Modifies D0-D3, A0-A1
+; and CCR. Insert separators backwards after the shared decimal conversion.
+;------------------------------------------------------------------------------
+format_size:
+        move.l  a1,-(sp)
+        bsr     format_uint
+        movea.l (sp)+,a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        cmpi.w  #3,d0
+        bls.s   .done
+        subq.w  #1,d0
+        move.w  d0,d1
+        divu    #3,d0
+        movea.l a1,a0
+        adda.w  d0,a1
+        move.l  a1,-(sp)
+        moveq   #2,d2
+.copy:
+        move.b  -(a0),-(a1)
+        dbra    d2,.next
+        tst.w   d1
+        beq.s   .finish
+        move.b  #',',-(a1)
+        moveq   #2,d2
+.next:
+        dbra    d1,.copy
+.finish:
+        movea.l (sp)+,a1
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; format_date
+; Input: D0.L nonzero QDOS timestamp (unsigned seconds from 1961-01-01).
+; A1 buffer of ten bytes. Output: A1 after YYYY-MM-DD. Modifies D0-D3,
+; A0-A1 and CCR. The unsigned timestamp range ends before 2100, so the
+; calendar's only exceptional century rule does not affect these dates.
+;------------------------------------------------------------------------------
+format_date:
+        movem.l d4-d5,-(sp)
+        move.l  d0,d4
+        move.w  #QL_EPOCH_YEAR,d5
+.year:
+        move.l  #SECONDS_YEAR,d2
+        move.w  d5,d3
+        andi.w  #3,d3
+        bne.s   .year_length
+        addi.l  #SECONDS_DAY,d2
+.year_length:
+        cmp.l   d2,d4
+        blo.s   .write_year
+        sub.l   d2,d4
+        addq.w  #1,d5
+        bra.s   .year
+.write_year:
+        moveq   #0,d0
+        move.w  d5,d0
+        bsr     format_uint
+        move.b  #'-',(a1)+
+        andi.w  #3,d5
+        lea     month_lengths(pc),a0
+        moveq   #1,d0
+.month:
+        move.l  (a0)+,d2
+        cmpi.w  #2,d0
+        bne.s   .month_length
+        tst.w   d5
+        bne.s   .month_length
+        addi.l  #SECONDS_DAY,d2
+.month_length:
+        cmp.l   d2,d4
+        blo.s   .write_month
+        sub.l   d2,d4
+        addq.w  #1,d0
+        bra.s   .month
+.write_month:
+        bsr.s   format_two_digits
+        move.b  #'-',(a1)+
+        moveq   #1,d0
+.day:
+        cmpi.l  #SECONDS_DAY,d4
+        blo.s   .write_day
+        subi.l  #SECONDS_DAY,d4
+        addq.w  #1,d0
+        bra.s   .day
+.write_day:
+        bsr.s   format_two_digits
+        movem.l (sp)+,d4-d5
+        rts
+
+;------------------------------------------------------------------------------
+; format_two_digits
+; Input: D0.L 0..99, A1 writable buffer. Output: A1 advanced by two bytes.
+; Modifies D0, A1 and CCR.
+;------------------------------------------------------------------------------
+format_two_digits:
+        divu    #10,d0
+        addi.b  #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        addi.b  #'0',d0
+        move.b  d0,(a1)+
+        rts
+
+        even
+decimal_places:
+        dc.l    1000000000,100000000,10000000,1000000,100000
+        dc.l    10000,1000,100,10
+month_lengths:
+        dc.l    31*SECONDS_DAY,28*SECONDS_DAY,31*SECONDS_DAY,30*SECONDS_DAY
+        dc.l    31*SECONDS_DAY,30*SECONDS_DAY,31*SECONDS_DAY,31*SECONDS_DAY
+        dc.l    30*SECONDS_DAY,31*SECONDS_DAY,30*SECONDS_DAY,31*SECONDS_DAY

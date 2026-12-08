@@ -1,0 +1,386 @@
+;==============================================================================
+; QL Files
+;==============================================================================
+; File:        qlfiles_asm
+; Author:      Steve Jennen
+; Copyright:   (c) 2026 Steve Jennen
+; License:     BSD 2-Clause
+; SPDX-License-Identifier: BSD-2-Clause
+;
+; Starts the browser job, manages navigation, and owns its resources.
+;==============================================================================
+
+        include "qlfiles_defs.inc"
+
+        ifd     QL_WRAPPED
+        dc.b    ']!QDOS File Header'
+        dc.w    15                              ; 30-byte Q-emuLator/SFA wrapper
+        dc.b    0,1                             ; access byte, executable type
+        dc.l    JOB_DATA,0
+        endc
+
+job_start:
+        bra.w   app_main
+        dc.w    0,JOB_NAME_MARKER,job_name_end-job_name
+job_name:
+        dc.b    'QL Files'
+job_name_end:
+        even
+
+;------------------------------------------------------------------------------
+; app_main
+; Input: standard QDOS EXEC stack. Output: job exit status to SMSQ/E.
+; Modifies all registers. Owns the console, device table, and directory lists.
+;------------------------------------------------------------------------------
+app_main:
+        lea     -APP_STATE(sp),sp
+        movea.l sp,a6
+        movea.l a6,a0
+        move.w  #APP_STATE/2-1,d0
+.clear_state:
+        clr.w   (a0)+
+        dbra    d0,.clear_state
+
+        bsr     config_start
+        move.l  d0,-(sp)
+        bsr     window_open
+        move.l  (sp)+,d1
+        tst.l   d0
+        bne.s   app_exit
+        tst.l   d1
+        beq.s   .discover
+        move.l  d1,d0
+        bsr     config_status
+.discover:
+        bsr     devices_refresh
+.event_loop:
+        tst.b   DRAW_PENDING(a6)
+        beq.s   .read_event
+        bmi.s   .draw_window
+        bsr     popup_redraw_edit
+        bra.s   .draw_status
+.draw_window:
+        bsr     window_draw
+.draw_status:
+        cmpi.l  #ERR_NC,d0
+        beq.s   .read_event
+        tst.l   d0
+        bne.s   app_exit
+.read_event:
+        bsr     window_event
+        tst.l   d0
+        beq.s   .step
+        bmi.s   app_exit
+        moveq   #0,d0
+        bra.s   app_exit
+.step:
+        tst.b   POPUP_KIND(a6)
+        bne.s   .event_loop
+        tst.l   CLICK_ROW(a6)
+        bne.s   .event_loop
+        tst.b   SCROLL_DRAG(a6)
+        bne.s   .event_loop
+        tst.l   SCAN_DRIVERS+VEC_DATA(a6)
+        beq.s   .event_loop
+        bsr     devices_step
+        bra.s   .event_loop
+
+;------------------------------------------------------------------------------
+; app_exit
+; Input: D0.L exit status, A6 state. Output: removes the current job.
+; Modifies D0-D3, A0-A1 and CCR before removal. Close errors are retained when
+; no earlier error exists. SMS.FRJB also reclaims resources owned by the job.
+;------------------------------------------------------------------------------
+app_exit:
+        bsr     config_unlock
+        move.l  d0,-(sp)
+        lea     NEXT_LIST(a6),a2
+        bsr     directory_free
+        lea     CURRENT_LIST(a6),a2
+        bsr     directory_free
+        lea     FAIL_LIST(a6),a2
+        bsr     directory_free
+        lea     DEVICES(a6),a2
+        bsr     vector_free
+        bsr     devices_release_scan
+        bsr     devices_close_probe
+        tst.l   (sp)
+        bne.s   .close_window
+        move.l  d0,(sp)
+.close_window:
+        tst.b   WIN_OPEN(a6)
+        beq.s   .remove_job
+        movea.l WIN_CHANNEL(a6),a0
+        moveq   #IOA_CLOS,d0
+        trap    #2
+        tst.l   (sp)
+        bne.s   .remove_job
+        move.l  d0,(sp)
+.remove_job:
+        move.l  (sp)+,d3
+        moveq   #JOB_CURRENT,d1
+        moveq   #SMS_FRJB,d0
+        trap    #1
+
+;------------------------------------------------------------------------------
+; app_select_device
+; Input: D0.W device row index, A6 state. Output: D0.L status.
+; Modifies D0-D3, A0-A1 and CCR. Opens the verified root or DEV target.
+; On success, records the sidebar name independently of the real path.
+;------------------------------------------------------------------------------
+app_select_device:
+        move.l  a3,-(sp)
+        bsr     device_at
+        movea.l a0,a3
+        move.w  DEV_ALIAS(a0),d0
+        beq.s   .copy
+        subq.w  #1,d0
+        mulu    #PATH_SIZE,d0
+        lea     ALIAS_PATHS(a6),a0
+        adda.l  d0,a0
+.copy:
+        moveq   #2,d1
+.prefix:
+        addq.w  #1,d1
+        cmpi.b  #'_',1(a0,d1.w)
+        bne.s   .prefix
+        move.b  d1,NEXT_ROOT(a6)
+        lea     NEXT_PATH(a6),a1
+        move.w  (a0),d0
+        addq.w  #2,d0
+        bsr     bytes_copy
+        bsr     app_load
+        tst.l   d0
+        bne.s   .done
+        clr.b   PARENT_DEPTH(a6)
+        move.l  (a3),DEVICE_SELECTED(a6)
+        move.l  4(a3),DEVICE_SELECTED+4(a6)
+        ; For a nested DEV mapping, verify the real ancestors as well.
+        tst.w   DEV_ALIAS(a3)
+        beq.s   .record
+        bsr     navigation_ancestors
+.record:
+        bsr     navigation_record
+.done:
+        movea.l (sp)+,a3
+        rts
+
+;------------------------------------------------------------------------------
+; app_enter
+; Input: A2 cached row of type directory, A6 state. Output: D0.L status.
+; Modifies D0-D3, A0-A1 and CCR. Keeps the full parent path as a length into
+; the new path, which may contain any number of literal underscores.
+; Entering a subfolder from a Favorite selects the drive for the new visit.
+;------------------------------------------------------------------------------
+app_enter:
+        moveq   #0,d1
+        move.b  ROW_NAME_LEN(a2),d1
+        move.w  CURRENT_PATH(a6),d0
+        add.w   d0,d1
+        addq.w  #1,d1
+        cmpi.w  #PATH_MAX,d1
+        bhi.s   .bad_path
+        cmpi.b  #PARENT_MAX,PARENT_DEPTH(a6)
+        bhs.s   .bad_path
+        lea     NEXT_PATH(a6),a1
+        move.w  d1,(a1)+
+        lea     CURRENT_PATH+2(a6),a0
+        bsr     bytes_copy
+        lea     ROW_NAME(a2),a0
+        moveq   #0,d0
+        move.b  ROW_NAME_LEN(a2),d0
+        bsr     bytes_copy
+        move.b  #'_',(a1)
+        move.w  CURRENT_PATH(a6),-(sp)
+        bsr     app_load_same_device
+        move.w  (sp)+,d1
+        tst.l   d0
+        bne.s   .done
+        moveq   #0,d2
+        move.b  PARENT_DEPTH(a6),d2
+        lea     PARENT_LENGTHS(a6),a0
+        move.b  d1,(a0,d2.w)
+        addq.b  #1,PARENT_DEPTH(a6)
+        bra     navigation_record_on_drive
+.done:
+        rts
+.bad_path:
+        lea     CURRENT_PATH(a6),a0
+        lea     NEXT_PATH(a6),a1
+        move.w  (a0),d0
+        addq.w  #2,d0
+        bsr     bytes_copy
+        moveq   #ERR_INAM,d0
+        bra     app_load_error
+
+;------------------------------------------------------------------------------
+; app_parent
+; Input: A6 state. Output: D0.L status (zero at a device root).
+; Modifies D0-D3, A0-A1 and CCR. Visits the closest verified ancestor.
+;------------------------------------------------------------------------------
+app_parent:
+        moveq   #0,d0
+        move.b  PARENT_DEPTH(a6),d0
+        beq.s   .done
+        subq.w  #1,d0
+        bra     navigation_crumb
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; app_load_same_device
+; Input: A6 state with NEXT_PATH set. Output: D0.L status.
+; Modifies D0-D3, A0-A1 and CCR. Reuses the current device for navigation.
+;------------------------------------------------------------------------------
+app_load_same_device:
+        move.b  ROOT_LENGTH(a6),NEXT_ROOT(a6)
+
+;------------------------------------------------------------------------------
+; app_load
+; Input: A6 state with proposed path and device. Output: D0.L QDOS status.
+; Modifies D0-D3, A0-A1 and CCR. Commits only a fully read and closed directory.
+;------------------------------------------------------------------------------
+app_load:
+        move.l  a2,-(sp)
+        move.b  #STATUS_LOADING,STATUS_KIND(a6)
+        bsr     window_draw
+        bsr     directory_scan
+        tst.l   d0
+        bne.s   .scan_failed
+
+        lea     CURRENT_LIST(a6),a2
+        tst.l   FAIL_COUNT(a6)
+        beq.s   .free_list
+        movea.l a2,a0
+        lea     FAIL_LIST(a6),a1
+        bsr.s   app_move_list
+        bra.s   .commit_list
+.free_list:
+        bsr     directory_free
+.commit_list:
+        lea     NEXT_LIST(a6),a0
+        movea.l a2,a1
+        bsr.s   app_move_list
+        clr.l   SELECT_COUNT(a6)
+        clr.l   SELECT_ANCHOR(a6)
+        clr.b   LIST_STALE(a6)
+        bsr     directory_sort
+        lea     NEXT_PATH(a6),a0
+        lea     CURRENT_PATH(a6),a1
+        move.w  (a0),d0
+        addq.w  #2,d0
+        bsr     bytes_copy
+        move.b  NEXT_ROOT(a6),ROOT_LENGTH(a6)
+        clr.l   LIST_FIRST(a6)
+        clr.b   STATUS_KIND(a6)
+        st      DRAW_PENDING(a6)
+        movea.l (sp)+,a2
+        moveq   #0,d0
+        rts
+.scan_failed:
+        movea.l (sp)+,a2
+
+;------------------------------------------------------------------------------
+; app_load_error
+; Input: D0.L error, A6 state with attempted path. Output: D0 unchanged.
+; Modifies CCR and schedules an error-status repaint.
+;------------------------------------------------------------------------------
+app_load_error:
+        move.l  d0,STATUS_CODE(a6)
+        move.b  #STATUS_ERROR,STATUS_KIND(a6)
+        st      DRAW_PENDING(a6)
+        rts
+
+;------------------------------------------------------------------------------
+; app_move_list
+; Input: A0 owns a listing, A1 points to an empty listing descriptor.
+; Output: transfers ownership to A1, clears source. Modifies D0, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+app_move_list:
+        moveq   #LIST_SIZE/4-1,d0
+.copy:
+        move.l  (a0),(a1)+
+        clr.l   (a0)+
+        dbra    d0,.copy
+        rts
+
+;------------------------------------------------------------------------------
+; bytes_copy
+; Input: D0.W unsigned length, A0 source and A1 destination.
+; Output: A0/A1 advanced. Modifies D0.W and CCR. Copy forward, including
+; overlapping ranges if the destination begins at or below the source.
+;------------------------------------------------------------------------------
+bytes_copy:
+        subq.w  #1,d0
+        bcs.s   .done
+.copy:
+        move.b  (a0)+,(a1)+
+        dbra    d0,.copy
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; vector_free
+; Input: A2 vector descriptor. Output: descriptor empty, D0.L heap status
+; (zero for an empty vector). Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+vector_free:
+        move.l  VEC_DATA(a2),d0
+        beq.s   .done
+        movea.l d0,a0
+        clr.l   VEC_DATA(a2)
+        clr.l   VEC_COUNT(a2)
+        moveq   #SMS_RCHP,d0
+        trap    #1
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; thing_call / thing_entry
+; Input: D0 SMS Thing key and D1-D3/A0 for that operation. Output: D0.L
+; status and Thing results, or ERR_FDNF if the Thing utility is unavailable.
+; Modifies D0-D3, A0-A2 and CCR. Find the system Thing vector under SMS.XTOP,
+; then call it in user mode, as in the SMSQ/E gu_thvec/gu_thjmp helpers.
+;------------------------------------------------------------------------------
+thing_call:
+        move.w  d0,-(sp)
+        bsr.s   thing_entry
+        tst.l   d0
+        bne.s   .missing
+        move.w  (sp)+,d0
+        jmp     (a1)
+.missing:
+        addq.l  #2,sp
+        rts
+
+thing_entry:
+        moveq   #SMS_XTOP,d0
+        trap    #1
+        move.l  SYS_THGL(a6),d0
+.next:
+        beq.s   .missing
+        movea.l d0,a1
+        move.l  (a1),d0
+        bne.s   .next
+        movea.l TH_LINK_THING(a1),a1
+        cmpi.l  #-1,TH_TYPE(a1)                 ; THING utility is the tail
+        bne.s   .missing
+        movea.l TH_ENTRY(a1),a1
+        moveq   #0,d0
+        rts
+.missing:
+        moveq   #ERR_FDNF,d0
+        rts
+
+        include "qlfiles_devices.inc"
+        include "qlfiles_directory.inc"
+        include "qlfiles_window.inc"
+        include "qlfiles_format.inc"
+        include "qlfiles_selection.inc"
+        include "qlfiles_actions.inc"
+        include "qlfiles_navigation.inc"
+        include "qlfiles_sidebar.inc"
+        include "qlfiles_popup.inc"
+        include "qlfiles_config.inc"
+        include "qlfiles_json.inc"
+        end
