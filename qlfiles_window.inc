@@ -27,9 +27,12 @@ DRAG_SIZE       equ     6
 REFRESH_COL     equ     9
 REFRESH_WIDTH   equ     3
 COMPACT_LIMIT   equ     432
-DIR_MARK_WIDTH  equ     4
+DIR_MARK_WIDTH  equ     2                       ; '>' and a space
+SIZE_HEADER_CELLS equ   6                       ; 'Size' plus the space and sort mark
 MIN_NAME_PIXELS equ     (DIR_MARK_WIDTH+8)*CHAR_W
 MIN_SIDE_W      equ     80
+; Minimum width for a timestamp with the compact sidebar and Size column.
+TIMESTAMP_MIN_W equ     TIMESTAMP_COL_W+MIN_NAME_PIXELS+MIN_SIDE_W+COMPACT_SIZE_W+SCROLL_PIXELS
 DIVIDER_WIDTH   equ     2                       ; pixels, aligned for Mode 4
 FRAME_WIDTH     equ     2                       ; keep vertical edges visible in Mode 8
 FRAME_TICKS     equ     1                       ; also check release while the pointer is still
@@ -143,13 +146,17 @@ window_layout:
         move.w  d2,RECT_Y(a1)
 
         move.w  #DEFAULT_SIDE_W,SIDE_WIDTH(a6)
-        move.w  #DEFAULT_DATE_W,d2
+        move.w  #TIMESTAMP_COL_W,d2
         move.w  #DEFAULT_SIZE_W,d3
         cmpi.w  #COMPACT_LIMIT,RECT_W(a1)
-        bhs.s   .columns
+        bhs.s   .date_width
         move.w  #COMPACT_SIDE_W,SIDE_WIDTH(a6)
-        move.w  #COMPACT_DATE_W,d2
         move.w  #COMPACT_SIZE_W,d3
+.date_width:
+        ; Keep space for the sidebar and clipped folder names at minimum width.
+        cmpi.w  #TIMESTAMP_MIN_W,RECT_W(a1)
+        bhs.s   .columns
+        move.w  #NARROW_DATE_W,d2
 .columns:
         moveq   #0,d0
         move.w  RECT_W(a1),d0
@@ -161,8 +168,8 @@ window_layout:
         move.w  d0,DATE_COL(a6)
         moveq   #0,d0
         move.w  DATE_X(a6),d0
+        ; Keep the sidebar usable without moving it as directory sizes change.
         sub.w   d3,d0
-        move.w  d0,SIZE_X(a6)
         subi.w  #MIN_NAME_PIXELS,d0
         cmpi.w  #MIN_SIDE_W,d0
         bhs.s   .side_preference
@@ -187,22 +194,46 @@ window_layout:
         addq.w  #6,d0
         divu    #CHAR_W,d0
         move.w  d0,NAME_COL(a6)
-        moveq   #0,d0
-        move.w  SIZE_X(a6),d0
-        subq.w  #3,d0
-        divu    #CHAR_W,d0
-        move.w  d0,NAME_LIMIT(a6)
-        moveq   #0,d0
-        move.w  DATE_X(a6),d0
-        subq.w  #3,d0
-        divu    #CHAR_W,d0
-        move.w  d0,SIZE_COL(a6)
-
+        bsr.s   window_size_layout
         bsr     sidebar_layout
         moveq   #0,d0
         rts
 .too_small:
         moveq   #ERR_ORNG,d0
+        rts
+
+;------------------------------------------------------------------------------
+; window_measure_size / window_size_layout
+; Input: A6 state. Measure also takes D0.L largest known file size in the
+; new directory. Output: cached size width and updated Size and Name
+; boundaries. Modifies D0-D3, A0-A1 and CCR. Use the actual formatter once
+; per load so commas count and off-screen rows fit. Keep a blank cell
+; between Name and Size and room for the sort mark.
+;------------------------------------------------------------------------------
+window_measure_size:
+        lea     TEXT_BUFFER(a6),a1
+        bsr     format_size
+        lea     TEXT_BUFFER(a6),a0
+        suba.l  a0,a1
+        move.w  a1,FILE_SIZE_CHARS(a6)
+
+window_size_layout:
+        moveq   #0,d0
+        move.w  DATE_X(a6),d0
+        subq.w  #3,d0
+        divu    #CHAR_W,d0
+        move.w  d0,SIZE_COL(a6)
+        move.w  FILE_SIZE_CHARS(a6),d1
+        cmpi.w  #SIZE_HEADER_CELLS,d1
+        bhs.s   .start
+        moveq   #SIZE_HEADER_CELLS,d1
+.start:
+        sub.w   d1,d0
+        move.w  d0,d1
+        mulu    #CHAR_W,d1
+        move.w  d1,SIZE_X(a6)
+        subq.w  #1,d0
+        move.w  d0,NAME_LIMIT(a6)
         rts
 
 ;------------------------------------------------------------------------------
@@ -1228,7 +1259,7 @@ window_draw:
         bsr     window_header
         lea     size_text(pc),a1
         move.w  SIZE_COL(a6),d1
-        subq.w  #6,d1
+        subq.w  #SIZE_HEADER_CELLS,d1
         moveq   #SORT_SIZE,d4
         bsr     window_header
         lea     date_text(pc),a1
@@ -1421,15 +1452,17 @@ window_draw_entry:
         moveq   #IOW_SSTR,d0
         bsr     window_io
 .entry_ink:
+        move.w  NAME_COL(a6),d7
         moveq   #INK_WHITE,d1
         cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
         bne.s   .name
         moveq   #INK_GREEN,d1
         bsr     window_entry_ink
         lea     dir_text(pc),a1
-        move.w  NAME_COL(a6),d1
+        move.w  d7,d1
         move.w  d4,d2
         bsr     window_text
+        addq.w  #DIR_MARK_WIDTH,d7
         moveq   #INK_GREEN,d1
 .name:
         bsr     window_entry_ink
@@ -1438,13 +1471,11 @@ window_draw_entry:
         moveq   #0,d0
         move.b  ROW_NAME_LEN(a2),d0
         move.w  NAME_LIMIT(a6),d1
-        sub.w   NAME_COL(a6),d1
-        subq.w  #DIR_MARK_WIDTH,d1
+        sub.w   d7,d1
         bsr     format_name
         move.w  d0,d3
         lea     TEXT_BUFFER(a6),a1
-        move.w  NAME_COL(a6),d1
-        addq.w  #DIR_MARK_WIDTH,d1
+        move.w  d7,d1
         move.w  d4,d2
         bsr     window_write
         moveq   #INK_WHITE,d1
@@ -1475,9 +1506,16 @@ window_draw_entry:
         lea     TEXT_BUFFER(a6),a1
         tst.l   d0
         beq.s   .missing_date
+        cmpi.w  #TIMESTAMP_MIN_W,WIN_RECT+RECT_W(a6)
+        blo.s   .date_only
+        bsr     format_timestamp
+        moveq   #TIMESTAMP_WIDTH,d3
+        bra.s   .date_buffer
+.date_only:
         bsr     format_date
-        lea     TEXT_BUFFER(a6),a1
         moveq   #DATE_WIDTH,d3
+.date_buffer:
+        lea     TEXT_BUFFER(a6),a1
         bra.s   .write_date
 .missing_date:
         move.b  #'-',(a1)
@@ -1766,7 +1804,7 @@ window_drag_delta:
 
 ;------------------------------------------------------------------------------
 ; window_draw_status
-; Input: A6 state. Output: status bar message (counts, loading, or error).
+; Input: A6 state. Output: status message, full selected name, or counts.
 ; Modifies D0-D3, D6-D7, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 window_draw_status:
@@ -1776,25 +1814,32 @@ window_draw_status:
         moveq   #INK_BLACK,d1
         bsr     window_ink
         lea     TEXT_BUFFER(a6),a1
+        cmpi.b  #STATUS_TRANSFER,STATUS_KIND(a6)
+        beq     .transfer
         cmpi.b  #STATUS_PREF_ERR,STATUS_KIND(a6)
         beq     .error
         cmpi.b  #STATUS_LOADING,STATUS_KIND(a6)
-        beq.s   .loading
+        beq     .loading
         cmpi.b  #STATUS_ERROR,STATUS_KIND(a6)
-        beq.s   .error
+        beq     .error
         cmpi.b  #STATUS_SCAN_ERR,STATUS_KIND(a6)
-        beq.s   .error
+        beq     .error
         tst.l   SCAN_DRIVERS+VEC_DATA(a6)
         beq.s   .idle
         lea     scanning_text(pc),a1
         bra     .write_counted
 .idle:
         tst.w   CURRENT_PATH(a6)
-        bne.s   .counts
+        bne.s   .listing_status
         lea     initial_text(pc),a1
         tst.w   DEVICES+VEC_COUNT(a6)
         bne     .write_counted
         lea     no_devices_text(pc),a1
+        bra     .write_counted
+.listing_status:
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .counts
+        lea     SELECT_NAME(a6),a1
         bra     .write_counted
 .counts:
         moveq   #0,d0
@@ -1872,6 +1917,9 @@ window_draw_status:
         move.w  WIN_ROWS(a6),d2
         subq.w  #1,d2
         bra.s   window_write
+.transfer:
+        bsr     transfer_status_text
+        bra.s   .write_buffer
 .write_counted:
         moveq   #1,d1
         move.w  WIN_ROWS(a6),d2
@@ -2039,8 +2087,8 @@ arrow_down:
         dc.b    'v'
         even
 dir_text:
-        dc.w    3
-        dc.b    '[D]'
+        dc.w    1
+        dc.b    '>'
         even
 dir_count_text:
         dc.w    9

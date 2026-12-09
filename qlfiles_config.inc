@@ -388,6 +388,14 @@ config_check_parent:
 ;------------------------------------------------------------------------------
 config_lock_take:
         lea     config_lock_name(pc),a1
+
+;------------------------------------------------------------------------------
+; config_lock_named
+; Input: A1 counted lock filename, A6 state. Output: owned exclusive lock
+; channel in A0 on success. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+config_lock_named:
+        move.l  a1,-(sp)
         moveq   #OPEN_EXCLUSIVE,d3
         bsr.s   config_lock_open
         cmpi.l  #ERR_FDNF,d0
@@ -397,10 +405,11 @@ config_lock_take:
         bsr     config_open
         cmpi.l  #ERR_FEX,d0
         bne.s   .done
-        lea     config_lock_name(pc),a1
+        movea.l (sp)+,a1
         moveq   #OPEN_EXCLUSIVE,d3
         bra.s   config_lock_open
 .done:
+        addq.l  #4,sp
         rts
 
 config_lock_open:
@@ -680,8 +689,18 @@ config_write_temp:
 ; is absent, leaves any existing recovery file in place.
 ;------------------------------------------------------------------------------
 config_backup:
-        move.l  a4,-(sp)
         lea     config_main_name(pc),a1
+        lea     config_old_name(pc),a0
+
+;------------------------------------------------------------------------------
+; config_backup_file
+; Input: A1 primary leaf, A0 backup leaf, A6 state under their exclusive
+; lock. Output: D0.L status. Modifies D0-D3, A0-A1 and CCR. A missing
+; primary leaves any existing backup intact.
+;------------------------------------------------------------------------------
+config_backup_file:
+        movem.l a4-a5,-(sp)
+        movea.l a0,a5
         lea     CONFIG_PATH(a6),a0
         bsr     config_filename
         moveq   #OPEN_EXCLUSIVE,d3
@@ -694,11 +713,11 @@ config_backup:
         bra.s   .done
 .previous:
         movea.l a0,a4
-        lea     config_old_name(pc),a1
+        movea.l a5,a1
         bsr.s   config_delete
         tst.l   d0
         bne.s   .close
-        lea     config_old_name(pc),a1
+        movea.l a5,a1
         bsr.s   config_rename_path
         movea.l a4,a0
         bsr.s   config_rename_open
@@ -706,7 +725,7 @@ config_backup:
         movea.l a4,a0
         bsr     action_close
 .done:
-        movea.l (sp)+,a4
+        movem.l (sp)+,a4-a5
         rts
 
 ;------------------------------------------------------------------------------

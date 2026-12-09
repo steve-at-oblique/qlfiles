@@ -11,7 +11,9 @@
 ; conversion use the approach in QLbits' LS.
 ;==============================================================================
 
-SECONDS_DAY     equ     86400
+SECONDS_MINUTE  equ     60
+SECONDS_HOUR    equ     60*SECONDS_MINUTE
+SECONDS_DAY     equ     24*SECONDS_HOUR
 SECONDS_YEAR    equ     365*SECONDS_DAY
 QL_EPOCH_YEAR   equ     1961
 
@@ -112,6 +114,24 @@ format_error_reason:
         lea     error_favorite_changed(pc),a0
         cmpi.l  #FAVORITE_CHANGED,d0
         beq.s   .done
+        lea     error_transfer_same(pc),a0
+        cmpi.l  #TRANSFER_SAME,d0
+        beq.s   .done
+        lea     error_transfer_inside(pc),a0
+        cmpi.l  #TRANSFER_INSIDE,d0
+        beq.s   .done
+        lea     error_transfer_type(pc),a0
+        cmpi.l  #TRANSFER_TYPE,d0
+        beq.s   .done
+        lea     error_transfer_protected(pc),a0
+        cmpi.l  #TRANSFER_PROTECTED,d0
+        beq.s   .done
+        lea     error_transfer_header(pc),a0
+        cmpi.l  #TRANSFER_HEADER,d0
+        beq.s   .done
+        lea     error_transfer_path_limit(pc),a0
+        cmpi.l  #TRANSFER_PATH_LIMIT,d0
+        beq.s   .done
         suba.l  a0,a0
 .done:
         rts
@@ -157,6 +177,36 @@ error_favorite_changed:
         dc.b    'Favorite changed in another window.'
 .end:
         even
+error_transfer_same:
+        dc.w    .end-error_transfer_same-2
+        dc.b    'Source and destination are the same.'
+.end:
+        even
+error_transfer_inside:
+        dc.w    .end-error_transfer_inside-2
+        dc.b    'Destination is inside the source folder.'
+.end:
+        even
+error_transfer_type:
+        dc.w    .end-error_transfer_type-2
+        dc.b    'A file and folder cannot replace each other.'
+.end:
+        even
+error_transfer_protected:
+        dc.w    .end-error_transfer_protected-2
+        dc.b    'The clipboard settings directory is in use.'
+.end:
+        even
+error_transfer_header:
+        dc.w    .end-error_transfer_header-2
+        dc.b    'Destination cannot preserve the file header.'
+.end:
+        even
+error_transfer_path_limit:
+        dc.w    .end-error_transfer_path_limit-2
+        dc.b    'Destination path exceeds the 36-byte limit.'
+.end:
+        even
 
 ;------------------------------------------------------------------------------
 ; format_size
@@ -196,8 +246,8 @@ format_size:
 ;------------------------------------------------------------------------------
 ; format_date
 ; Input: D0.L nonzero QDOS timestamp (unsigned seconds from 1961-01-01).
-; A1 buffer of ten bytes. Output: A1 after YYYY-MM-DD. Modifies D0-D3,
-; A0-A1 and CCR. The unsigned timestamp range ends before 2100, so the
+; A1 buffer of ten bytes. Output: A1 after YYYY-MM-DD, D2.L seconds since
+; midnight. Modifies D0-D3, A0-A1 and CCR. The timestamp ends before 2100, so the
 ; calendar's only exceptional century rule does not affect these dates.
 ;------------------------------------------------------------------------------
 format_date:
@@ -249,8 +299,35 @@ format_date:
         bra.s   .day
 .write_day:
         bsr.s   format_two_digits
+        move.l  d4,d2
         movem.l (sp)+,d4-d5
         rts
+
+;------------------------------------------------------------------------------
+; format_timestamp
+; Input: D0.L nonzero QDOS timestamp, A1 buffer of TIMESTAMP_WIDTH bytes.
+; Output: A1 after YYYY-MM-DD HH:MM:SS. Modifies D0-D3, A0-A1 and CCR.
+; Use the remainder from the calendar conversion for the time of day.
+;------------------------------------------------------------------------------
+format_timestamp:
+        bsr     format_date
+        move.b  #' ',(a1)+
+        divu    #SECONDS_HOUR,d2
+        moveq   #0,d0
+        move.w  d2,d0
+        bsr.s   format_two_digits
+        move.b  #':',(a1)+
+        clr.w   d2
+        swap    d2
+        divu    #SECONDS_MINUTE,d2
+        moveq   #0,d0
+        move.w  d2,d0
+        bsr.s   format_two_digits
+        move.b  #':',(a1)+
+        swap    d2
+        moveq   #0,d0
+        move.w  d2,d0
+        ; Format seconds with the same two-digit routine.
 
 ;------------------------------------------------------------------------------
 ; format_two_digits

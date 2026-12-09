@@ -21,7 +21,8 @@ SMS_FTHG        equ     $29
 IOA_OPEN        equ     $01                     ; trap #2
 IOA_CLOS        equ     $02
 IOA_DELF        equ     $04
-IOB_FMUL        equ     $03                     ; trap #3
+IOB_FLIN        equ     $02                     ; trap #3
+IOB_FMUL        equ     $03
 IOB_SMUL        equ     $07
 IOW_DEFW        equ     $0d
 IOW_SPOS        equ     $10
@@ -32,9 +33,13 @@ IOW_SINK        equ     $29
 IOW_SOVA        equ     $2c
 IOW_CSIZ        equ     $2d
 IOW_BLOK        equ     $2e
+IOF_FLUSH       equ     $41
+IOF_SHDR        equ     $46
 IOF_RHDR        equ     $47
 IOF_RNAM        equ     $4a
+IOF_DATE        equ     $4c
 IOF_MKDR        equ     $4d
+IOF_VERS        equ     $4e
 IOW_STRT        equ     $55
 IOW_BLKT        equ     $5d
 IOP_FLIM        equ     $6c
@@ -52,6 +57,7 @@ ERR_FDIU        equ     -9
 ERR_EOF         equ     -10
 ERR_INAM        equ     -12
 ERR_TRNS        equ     -13
+ERR_BPAR        equ     -15
 ERR_FERR        equ     -16
 ERR_NIMP        equ     -19
 ERR_RDO         equ     -20
@@ -66,6 +72,14 @@ IO_TIMEOUT      equ     50                      ; ticks without a complete read
 ; Application results outside the QDOS error range.
 DELETE_NOT_EMPTY equ    $80000000
 FAVORITE_CHANGED equ    $80000001
+TRANSFER_SAME   equ     $80000002
+TRANSFER_INSIDE equ     $80000003
+TRANSFER_TYPE   equ     $80000004
+TRANSFER_PROTECTED equ  $80000005
+TRANSFER_HEADER equ     $80000006
+TRANSFER_PATH_LIMIT equ $80000007
+TRANSFER_SKIPPED equ    1
+TRANSFER_CANCEL equ     2
 
 ; Pointer record offsets and key codes (QPTR and SMSQ/E keys).
 PP_CHID         equ     0                       ; long channel ID
@@ -109,9 +123,14 @@ PARENT_MAX      equ     NAME_MAX/2              ; one letter plus '_' per level
 ; Standard directory stream record. Length includes the 64-byte header.
 HDR_LENGTH      equ     0                       ; long disk length, zero if deleted
 HDR_TYPE        equ     5                       ; byte QDOS type
+HDR_DATA        equ     6                       ; long job data space
+HDR_EXTRA       equ     10                      ; long type-specific data
+HDR_PORTABLE    equ     14                      ; bytes accepted by IOF.SHDR
 HDR_NAME_LEN    equ     14                      ; word, followed by name bytes
 HDR_NAME        equ     16
 HDR_DATE        equ     52                      ; long seconds since 1961-01-01
+HDR_VERSION     equ     56
+HDR_BACKUP      equ     60
 HDR_SIZE        equ     64
 TYPE_DIR        equ     $ff
 DIR_BUFFER_SIZE equ     8*HDR_SIZE
@@ -160,6 +179,7 @@ DEV_HEADING_ROW equ     5                       ; device heading when Favorites 
 DEV_BODY_ROW    equ     DEV_HEADING_ROW+1
 FOOTER_ROWS     equ     1
 DATE_WIDTH      equ     10                      ; YYYY-MM-DD
+TIMESTAMP_WIDTH equ     DATE_WIDTH+9            ; YYYY-MM-DD HH:MM:SS
 CLOSE_WIDTH     equ     3
 MIN_COLS        equ     54
 MIN_ROWS        equ     11
@@ -167,10 +187,10 @@ DEFAULT_WIN_W   equ     640
 DEFAULT_WIN_H   equ     480
 DEFAULT_SIDE_W  equ     140
 DEFAULT_SIZE_W  equ     90
-DEFAULT_DATE_W  equ     110
+TIMESTAMP_COL_W equ     (TIMESTAMP_WIDTH+1)*CHAR_W
 COMPACT_SIDE_W  equ     96
 COMPACT_SIZE_W  equ     84
-COMPACT_DATE_W  equ     76
+NARROW_DATE_W   equ     76
 OUTER_MARGIN    equ     8
 
 STATUS_READY    equ     0
@@ -178,6 +198,7 @@ STATUS_LOADING  equ     1
 STATUS_ERROR    equ     2
 STATUS_SCAN_ERR equ     3
 STATUS_PREF_ERR equ     4
+STATUS_TRANSFER equ     5
 SORT_NAME       equ     0
 SORT_SIZE       equ     1
 SORT_DATE       equ     2
@@ -294,8 +315,32 @@ CONFIG_LOCK     equ     CONFIG_EXPECT_NAME+NAME_MAX+2   ; long owned exclusive l
 CONFIG_UPDATE   equ     CONFIG_LOCK+4             ; byte transaction operation
 SCAN_ANCESTORS  equ     1
 SCAN_CFG_PREFIX equ     2
+SCAN_TRANSFER   equ     3
 DIRECTORY_MODE  equ     CONFIG_UPDATE+1          ; byte zero for listing or SCAN_*
 ANCESTOR_MATCH  equ     DIRECTORY_MODE+1          ; word best immediate-child path length
-APP_STATE       equ     ANCESTOR_MATCH+2
-JOB_STACK       equ     512                     ; worst nested calls plus OS margin
+CLIP_ITEMS      equ     ANCESTOR_MATCH+2        ; LIST_SIZE, two vectors of path records
+CLIP_MODE       equ     CLIP_ITEMS+LIST_SIZE    ; byte CLIP_COPY or CLIP_CUT
+CLIP_PASTE_ROW  equ     CLIP_MODE+1            ; byte Paste row plus one, or zero
+CLIP_TOTAL      equ     CLIP_PASTE_ROW+1        ; long number of staged references
+TRANSFER_TARGET equ     CLIP_TOTAL+4            ; PATH_SIZE, destination directory
+TRANSFER_REMOVE equ     TRANSFER_TARGET+PATH_SIZE ; LIST_SIZE, fallback move paths
+TRANSFER_INDEX  equ     TRANSFER_REMOVE+LIST_SIZE ; long current top-level item
+TRANSFER_DONE   equ     TRANSFER_INDEX+4       ; long completed items
+TRANSFER_FAILED equ     TRANSFER_DONE+4        ; long failed items
+TRANSFER_OMIT   equ     TRANSFER_FAILED+4      ; long skipped items
+TRANSFER_ERROR  equ     TRANSFER_OMIT+4        ; long batch-level error
+TRANSFER_PAGE   equ     TRANSFER_ERROR+4       ; long report row index
+TRANSFER_POLICY equ     TRANSFER_PAGE+4        ; byte collision choice for remaining files
+TRANSFER_CHOICE equ     TRANSFER_POLICY+1      ; byte modal result, zero while open
+TRANSFER_NAME   equ     TRANSFER_CHOICE+1      ; long collision destination path pointer
+TRANSFER_BYTES  equ     TRANSFER_NAME+4        ; long remaining bytes of current file
+TRANSFER_TICK   equ     TRANSFER_BYTES+4       ; long bytes until next progress repaint
+TRANSFER_WORK   equ     TRANSFER_TICK+4        ; long owned file-copy workspace
+TRANSFER_STOP   equ     TRANSFER_WORK+4        ; byte user canceled batch
+FILE_SIZE_CHARS equ     TRANSFER_STOP+2        ; word formatted maximum for current listing
+SELECT_NAME     equ     FILE_SIZE_CHARS+2      ; counted display name when one row is selected
+TRANSFER_LIMIT_PATH equ SELECT_NAME+2+NAME_MAX ; PATH_SIZE, first blocked child per item
+TRANSFER_LIMIT_REPORTS equ TRANSFER_LIMIT_PATH+PATH_SIZE ; LIST_SIZE, owned report details
+APP_STATE       equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE
+JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

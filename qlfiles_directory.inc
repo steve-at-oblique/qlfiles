@@ -17,13 +17,18 @@ SIZE_UNKNOWN    equ     -1                      ; impossible after header subtra
 ; directory_scan
 ; Input: A6 state with proposed counted path and root length. Output: D0.L
 ; QDOS status. On success NEXT_LIST owns the arrays (unless DIRECTORY_MODE
-; requests an inspection only). On failure NEXT_LIST is empty. Modifies D0-D3, A0-A1 and CCR.
+; requests an inspection only). SCAN_TRANSFER lists rows without fetching
+; sizes. Normal scans return the largest known file size in D1.L. On
+; failure NEXT_LIST is empty. Modifies D0-D3, A0-A1 and CCR.
 ; Owns its channel until it closes.
 ;------------------------------------------------------------------------------
 directory_scan:
         movem.l d4-d7/a2-a5,-(sp)
         tst.b   DIRECTORY_MODE(a6)
+        beq.s   .verify
+        cmpi.b  #SCAN_TRANSFER,DIRECTORY_MODE(a6)
         bne.s   .open                          ; the parent was already verified
+.verify:
         lea     NEXT_PATH(a6),a0
         moveq   #0,d0
         move.b  NEXT_ROOT(a6),d0
@@ -116,7 +121,7 @@ directory_scan:
         tst.l   d0
         bne.s   .discard
         tst.b   DIRECTORY_MODE(a6)
-        bne.s   .done
+        bne.s   .done                          ; no size probes during transfers
         bsr     directory_complete_sizes
         moveq   #0,d0
         bra.s   .done
@@ -174,6 +179,8 @@ directory_record:
         cmpi.w  #NAME_MAX,d0
         bhi     .bad_record
         tst.b   DIRECTORY_MODE(a6)
+        beq.s   .listing
+        cmpi.b  #SCAN_TRANSFER,DIRECTORY_MODE(a6)
         beq.s   .listing
         cmpi.b  #SCAN_ANCESTORS,DIRECTORY_MODE(a6)
         beq     directory_ancestor_record
@@ -385,17 +392,20 @@ directory_grow:
 ;------------------------------------------------------------------------------
 ; directory_complete_sizes
 ; Input: A6 state with a closed, successfully scanned NEXT_LIST. Output:
-; updates short nonstandard file sizes where a header is readable. Preserves
-; D4-D7 and A2-A6. Modifies D0-D3, A0-A1 and CCR. Unreadable sizes stay unknown.
+; updates short nonstandard file sizes where a header is readable and
+; returns the largest known payload size in D1.L. Unreadable sizes stay
+; unknown. Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 directory_complete_sizes:
-        movem.l d4/a4,-(sp)
+        movem.l d4-d5/a4,-(sp)
+        moveq   #0,d5
         move.w  NEXT_LIST+LIST_FILES+VEC_COUNT(a6),d4
         beq.s   .done
         movea.l NEXT_LIST+LIST_FILES+VEC_DATA(a6),a4
 .next_file:
-        cmpi.l  #SIZE_UNKNOWN,ROW_BYTES(a4)
-        bne.s   .advance
+        move.l  ROW_BYTES(a4),d0
+        cmpi.l  #SIZE_UNKNOWN,d0
+        bne.s   .known
         lea     DIR_BUFFER(a6),a1
         lea     NEXT_PATH(a6),a0
         move.w  (a0)+,d0
@@ -416,13 +426,21 @@ directory_complete_sizes:
         bne.s   .advance
         cmpi.w  #4,d1
         blo.s   .advance
-        move.l  DIR_BUFFER+PATH_SIZE(a6),ROW_BYTES(a4)
+        move.l  DIR_BUFFER+PATH_SIZE(a6),d0
+        move.l  d0,ROW_BYTES(a4)
+        cmpi.l  #SIZE_UNKNOWN,d0
+        beq.s   .advance
+.known:
+        cmp.l   d5,d0
+        bls.s   .advance
+        move.l  d0,d5
 .advance:
         adda.w  #ROW_SIZE,a4
         subq.w  #1,d4
         bne.s   .next_file
 .done:
-        movem.l (sp)+,d4/a4
+        move.l  d5,d1
+        movem.l (sp)+,d4-d5/a4
         rts
 
 ;------------------------------------------------------------------------------

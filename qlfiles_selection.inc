@@ -27,7 +27,7 @@ selection_click:
         moveq   #1,d0
         move.l  d0,ROW_PICK(a2)
         move.l  d0,SELECT_COUNT(a6)
-        rts
+        bra     selection_store_name
 .toggle:
         move.l  d4,SELECT_ANCHOR(a6)
         tst.l   ROW_PICK(a2)
@@ -40,6 +40,16 @@ selection_click:
         addq.l  #1,SELECT_COUNT(a6)
 .redraw:
         st      DRAW_PENDING(a6)
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .done
+        tst.l   ROW_PICK(a2)
+        bgt     selection_store_name
+        ; Toggling off one of two rows leaves a different row selected.
+        movem.l d4/a2,-(sp)
+        bsr     selection_selected_row
+        bsr     selection_store_name
+        movem.l (sp)+,d4/a2
+.done:
         rts
 .range:
         move.l  SELECT_ANCHOR(a6),d0
@@ -100,7 +110,42 @@ selection_fill:
         addq.l  #1,d4
         bra.s   .next
 .done:
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .restore
+        bsr.s   selection_store_name
+.restore:
         movem.l (sp)+,d4-d6/a2
+        rts
+
+;------------------------------------------------------------------------------
+; selection_selected_row
+; Input: A6 state with exactly one selected row. Output: A2 selected row.
+; Modifies D0-D1, D4.L, A2 and CCR.
+;------------------------------------------------------------------------------
+selection_selected_row:
+        moveq   #0,d4
+.find:
+        move.l  d4,d0
+        bsr     directory_row_at
+        addq.l  #1,d4
+        tst.l   ROW_PICK(a2)
+        ble.s   .find
+        rts
+
+;------------------------------------------------------------------------------
+; selection_store_name
+; Input: A2 sole selected row, A6 state. Output: counted footer name.
+; Modifies D0-D3, A0-A1 and CCR. Cache the name on selection changes so
+; redraws and sorting need no search through the listing.
+;------------------------------------------------------------------------------
+selection_store_name:
+        lea     SELECT_NAME+2(a6),a1
+        lea     ROW_NAME(a2),a0
+        moveq   #0,d0
+        move.b  ROW_NAME_LEN(a2),d0
+        moveq   #NAME_MAX,d1
+        bsr     format_name
+        move.w  d0,SELECT_NAME(a6)
         rts
 
 ;------------------------------------------------------------------------------

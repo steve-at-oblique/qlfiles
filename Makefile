@@ -4,7 +4,8 @@ VASMFLAGS ?= -m68000 -Fbin
 SOURCES = qlfiles_asm qlfiles_defs.inc qlfiles_devices.inc qlfiles_directory.inc \
           qlfiles_window.inc qlfiles_format.inc qlfiles_selection.inc \
           qlfiles_actions.inc qlfiles_popup.inc qlfiles_navigation.inc qlfiles_sidebar.inc \
-          qlfiles_config.inc qlfiles_json.inc
+          qlfiles_config.inc qlfiles_json.inc qlfiles_clipboard.inc qlfiles_transfer.inc \
+          qlfiles_copy.inc qlfiles_transfer_ui.inc
 
 .PHONY: all clean
 all: build/qlfiles_project

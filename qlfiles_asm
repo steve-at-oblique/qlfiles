@@ -94,6 +94,7 @@ app_main:
 app_exit:
         bsr     config_unlock
         move.l  d0,-(sp)
+        bsr     transfer_report_free
         lea     NEXT_LIST(a6),a2
         bsr     directory_free
         lea     CURRENT_LIST(a6),a2
@@ -132,13 +133,7 @@ app_select_device:
         move.l  a3,-(sp)
         bsr     device_at
         movea.l a0,a3
-        move.w  DEV_ALIAS(a0),d0
-        beq.s   .copy
-        subq.w  #1,d0
-        mulu    #PATH_SIZE,d0
-        lea     ALIAS_PATHS(a6),a0
-        adda.l  d0,a0
-.copy:
+        bsr     device_path
         moveq   #2,d1
 .prefix:
         addq.w  #1,d1
@@ -163,6 +158,21 @@ app_select_device:
         bsr     navigation_record
 .done:
         movea.l (sp)+,a3
+        rts
+
+;------------------------------------------------------------------------------
+; device_path
+; Input: A0 device sidebar row, A6 state. Output: A0 physical root or
+; resolved DEV directory. Modifies D0, A0 and CCR.
+;------------------------------------------------------------------------------
+device_path:
+        move.w  DEV_ALIAS(a0),d0
+        beq.s   .done
+        subq.w  #1,d0
+        mulu    #PATH_SIZE,d0
+        lea     ALIAS_PATHS(a6),a0
+        adda.l  d0,a0
+.done:
         rts
 
 ;------------------------------------------------------------------------------
@@ -247,7 +257,8 @@ app_load:
         bsr     directory_scan
         tst.l   d0
         bne.s   .scan_failed
-
+        move.l  d1,d0
+        bsr     window_measure_size
         lea     CURRENT_LIST(a6),a2
         tst.l   FAIL_COUNT(a6)
         beq.s   .free_list
@@ -383,4 +394,8 @@ thing_entry:
         include "qlfiles_popup.inc"
         include "qlfiles_config.inc"
         include "qlfiles_json.inc"
+        include "qlfiles_clipboard.inc"
+        include "qlfiles_transfer.inc"
+        include "qlfiles_copy.inc"
+        include "qlfiles_transfer_ui.inc"
         end

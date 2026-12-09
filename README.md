@@ -2,9 +2,10 @@
 
 QL Files is a graphical file manager for the Sinclair QL. Browse drives,
 navigate through folders, and pin frequently used locations in Favorites.
-The listing shows filename, size in bytes, and modified date, with folders
-grouped before files. The default window is 640 × 480 pixels where the
-display allows it.
+Copy and move files and folders between drives and QL Files windows.
+The listing shows filename, size in bytes, and modified date and time, with
+folders grouped before files. The default window is 640 × 480 pixels where
+the display allows it.
 
 ## Requirements
 
@@ -32,7 +33,7 @@ executable header. The title bar shows the installed version.
 1. Click a device such as `WIN1_` or `SNL2_` in **Devices**, or click a
    saved location in **Favorites**. The sidebar highlights the Favorite or
    drive you clicked. Back and Forward restore the highlight with the location.
-2. Double-click a row marked **[D]** to enter that folder. Click **^** to go
+2. Double-click a row marked **>** to enter that folder. Click **^** to go
    up one level, **<** or **>** to move through history, or an ancestor in
    the path bar to jump directly to it. If you leave a Favorite by opening
    a subfolder, clicking **^**, or following a breadcrumb, the sidebar
@@ -52,10 +53,17 @@ To give an existing directory a DEV alias, run a command such as
 devices or mappings and reload shared preferences. The **DEV1_** row opens
 the mapped directory and the path bar shows the actual location.
 
-The status bar shows folder and file counts. If opening another location
-fails, the status bar shows its QDOS error code and the previous listing stays
-visible. A disconnected device can take time to report its error. Missing
-dates display as a dash, and unknown sizes as a question mark.
+Select one file or folder to read its full name in the status bar, even if
+the listing clips it with dots. With no selection or several items selected,
+the status bar shows folder and file counts. If opening another location
+fails, the status bar shows the error and the previous listing stays visible.
+A disconnected device can take time to report its error.
+
+The Size column fits the largest known file size in the directory, including
+files outside the visible rows. Unknown sizes display as a question mark.
+Missing dates display as a dash.
+The Modified column shows `YYYY-MM-DD HH:MM:SS` at window widths of 360
+pixels or more. Narrower windows show the date to leave room for filenames.
 
 ## Favorites and window preferences
 
@@ -117,9 +125,47 @@ device error. Pick a device or Favorite to load the first listing. Discovery
 shows RAM disks with an initialized medium recorded by SMSQ/E. SMSQmulator's
 NFA driver can reject some nested host directories with literal underscores.
 
+## Copy and move files and folders
+
+1. Select one or more items, right-click the selection, and choose **Copy**
+   or **Cut**. **Cut** leaves the originals in place until you paste.
+2. Open the destination in this window or another QL Files window. Right-click
+   the path bar or an empty part of the listing and choose **Paste**. You can
+   also right-click a Device or Favorite and paste there while staying in the
+   current directory.
+3. If a destination file already exists, choose **Replace**, **Replace All**,
+   **Skip**, **Skip All**, or **Cancel**. The **All** choices apply to the
+   remaining conflicts in this paste. Cancel stops the remaining work.
+
+Folders are copied recursively. If a folder of the same name already exists,
+its contents are merged and conflicting files are handled individually.
+Pasting onto the original item or into one of its own subfolders is rejected.
+The status bar shows progress. If any items fail, use **Next** in the report
+to see the other failures. Report counts refer to the items in the clipboard.
+If a nested destination exceeds the QDOS limit of 36 bytes after the device
+prefix, including folder names and their underscores, the report gives the
+reason and identifies the source that could not be copied.
+
+You can paste a copied selection more than once. Cut removes completed items
+from the clipboard and keeps failed, skipped, and pending items for retry.
+When a move requires copying, QL Files completes the destination copy before
+it starts deleting the source. A failed or canceled folder transfer can leave
+files that already copied at the destination.
+
+Windows launched from the same installation share `clipboard_txt` in the
+`qlfilescfg_` settings folder. The clipboard survives closing QL Files.
+The settings directory path and `clipboard_txt` together must fit the QDOS
+filename limit. Paste is omitted when no usable clipboard entries are present.
+
+Copies preserve executable headers and the file metadata supported by both
+devices. Replacing an existing file requires a destination driver that can
+rename files so it can retain the previous file until the replacement is ready.
+If a driver discards required executable metadata, the transfer fails and
+the source is kept. A file and a folder sharing a name cannot replace each other.
+
 ## Error messages
 
-Delete, Rename, and New Folder show errors in a dialog. Navigation, device
+Paste, Delete, Rename, and New Folder show errors in a dialog. Navigation, device
 refresh, and settings errors appear in the status bar. The app displays
 these messages for common QDOS errors and shows the code for other errors.
 

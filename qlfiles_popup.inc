@@ -28,6 +28,8 @@ POP_FAVORITE_ADD equ    14
 POP_DELETE_ERRORS equ   15
 POP_RENAME_ERROR equ    16
 POP_FOLDER_ERROR equ    17
+POP_TRANSFER_COLLISION equ 18
+POP_TRANSFER_REPORT equ 19
 
 MENU_COLS       equ     21
 DIALOG_COLS     equ     44
@@ -78,6 +80,7 @@ popup_menu:
 ;------------------------------------------------------------------------------
 popup_position_menu:
         move.b  d2,POPUP_KIND(a6)
+        bsr     transfer_menu_prepare
         moveq   #0,d0
         move.w  POINTER+PP_X(a6),d0
         divu    #CHAR_W,d0
@@ -110,6 +113,10 @@ popup_menu_rows:
         move.b  POPUP_KIND(a6),d0
         lea     menu_heights-1(pc),a0
         move.b  (a0,d0.w),d0
+        tst.b   CLIP_PASTE_ROW(a6)
+        beq.s   .check_empty
+        addq.w  #1,d0
+.check_empty:
         cmpi.b  #POP_MENU_EMPTY,POPUP_KIND(a6)
         bne.s   .done
         tst.w   CURRENT_PATH(a6)
@@ -119,7 +126,7 @@ popup_menu_rows:
         rts
 
 menu_heights:
-        dc.b    2,1,4,3,4,1,1,1
+        dc.b    4,3,4,5,4,1,1,1
         even
 
 ;------------------------------------------------------------------------------
@@ -147,6 +154,11 @@ popup_dialog:
 ; Modifies the output register and CCR. The location holds a full QL path.
 ;------------------------------------------------------------------------------
 popup_dialog_width:
+        cmpi.b  #POP_TRANSFER_COLLISION,POPUP_KIND(a6)
+        blo.s   .standard
+        moveq   #TRANSFER_DIALOG_COLS,d3
+        rts
+.standard:
         moveq   #DIALOG_COLS,d3
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
         bne.s   .done
@@ -186,6 +198,8 @@ popup_event:
         movem.l d4-d7/a2,-(sp)
         moveq   #0,d7
         move.b  POPUP_KIND(a6),d7
+        cmpi.w  #POP_TRANSFER_COLLISION,d7
+        bhs     .transfer_dialog
         cmpi.b  #KEY_ESCAPE,d6
         beq     .dismiss
         cmpi.w  #POP_MENU_LAST,d7
@@ -225,12 +239,20 @@ popup_event:
         bhs     .dismiss
         clr.b   POPUP_KIND(a6)
         st      DRAW_PENDING(a6)
+        moveq   #0,d1
+        move.b  CLIP_PASTE_ROW(a6),d1
+        subq.w  #1,d1
+        cmp.w   d1,d5
+        beq     .paste
         cmpi.w  #POP_MENU_EMPTY,d7
         beq.s   .empty_action
-        cmpi.w  #POP_MENU_MANY,d7
-        beq.s   .confirm
         cmpi.w  #POP_MENU_DIRECTORY,d7
         bhi     .sidebar_action
+        subq.w  #2,d0
+        cmp.w   d0,d5
+        bhs     .capture
+        cmpi.w  #POP_MENU_MANY,d7
+        beq.s   .confirm
         cmpi.w  #2,d5
         beq.s   .add_directory
         tst.w   d5
@@ -240,7 +262,7 @@ popup_event:
         bsr     popup_dialog
         bra     .done
 .rename:
-        bsr     popup_selected_row
+        bsr     selection_selected_row
         bsr     action_row_path
         lea     EDIT_NAME(a6),a1
         moveq   #0,d0
@@ -251,7 +273,7 @@ popup_event:
         moveq   #POP_RENAME,d0
         bra.s   .name_dialog
 .add_directory:
-        bsr     popup_selected_row
+        bsr     selection_selected_row
         bsr     favorite_prompt_directory
         bra     .done
 .empty_action:
@@ -422,21 +444,22 @@ popup_event:
 .done:
         movem.l (sp)+,d4-d7/a2
         rts
-
-;------------------------------------------------------------------------------
-; popup_selected_row
-; Input: A6 state with exactly one selected row. Output: A2 selected row.
-; Modifies D0-D3, D4.L, A0-A2 and CCR.
-;------------------------------------------------------------------------------
-popup_selected_row:
-        moveq   #0,d4
-.find:
-        move.l  d4,d0
-        bsr     directory_row_at
-        addq.l  #1,d4
-        tst.l   ROW_PICK(a2)
-        ble.s   .find
-        rts
+.paste:
+        bsr     transfer_menu_paste
+        bra.s   .done
+.capture:
+        cmp.w   d0,d5
+        bne.s   .copy_selection
+        moveq   #CLIP_CUT,d0
+        bra.s   .capture_selection
+.copy_selection:
+        moveq   #CLIP_COPY,d0
+.capture_selection:
+        bsr     clipboard_capture
+        bra.s   .done
+.transfer_dialog:
+        bsr     transfer_dialog_event
+        bra.s   .done
 
 ;------------------------------------------------------------------------------
 ; popup_edit_key
@@ -567,9 +590,18 @@ popup_draw:
         lea     delete_label(pc),a1
         bsr     popup_line
         cmpi.w  #POP_MENU_DIRECTORY,d7
-        bne     .done
+        bne.s   .item_tail
         addq.w  #1,d4
-        bra.s   .add_favorite
+        lea     add_favorite_label(pc),a1
+        bsr     popup_line
+.item_tail:
+        addq.w  #1,d4
+        lea     cut_label(pc),a1
+        bsr     popup_line
+        addq.w  #1,d4
+        lea     copy_label(pc),a1
+        bsr     popup_line
+        bra     .done
 .empty:
         lea     folder_label(pc),a1
         bsr     popup_line
@@ -628,11 +660,18 @@ popup_draw:
         lea     hide_hidden_label(pc),a1
 .menu_label:
         bsr     popup_line
+        tst.b   CLIP_PASTE_ROW(a6)
+        beq     .done
+        addq.w  #1,d4
+        lea     paste_label(pc),a1
+        bsr     popup_line
         bra     .done
 .dialog:
         moveq   #DIALOG_ROWS,d5
         bsr     popup_dialog_width
         bsr     popup_background
+        cmpi.w  #POP_TRANSFER_COLLISION,d7
+        bhs     .draw_transfer
         addq.w  #1,d4
         lea     confirm_label(pc),a0
         cmpi.w  #POP_DELETE,d7
@@ -744,6 +783,9 @@ popup_draw:
 .done:
         movem.l (sp)+,d4-d7/a2
         rts
+.draw_transfer:
+        bsr     transfer_dialog_draw
+        bra.s   .done
 
 ;------------------------------------------------------------------------------
 ; popup_redraw_edit
