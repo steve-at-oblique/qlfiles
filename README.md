@@ -17,17 +17,27 @@ the display allows it.
 ## Install and start
 
 Download [qlfiles](bin/qlfiles) and place it on a device your QL can access.
-Preserve its QDOS executable metadata when transferring it between devices.
-With QLbits installed, you can copy it from `SNL1_` to `WIN1_` and start it
-with these commands.
+The download already includes a 30-byte Q-emuLator-style QDOS file header
+with the executable type and dataspace. The SNL driver reads this header.
+With QLbits installed, you can copy the file from `SNL1_` to `WIN1_` and
+start it with these commands.
 
 ```basic
 CP "snl1_qlfiles win1_qlfiles"
 EX win1_qlfiles
 ```
 
-You can also use `EX` directly on an accessible device that recognizes the
-executable header. The title bar shows the installed version.
+You can also use `EX` directly from the following emulator host drives.
+
+- Q-emuLator and sQLux recognize it in attached host folders.
+- SMSQmulator recognizes it through `SFA` drives.
+- QPC2 v5 recognizes it through `DOS` drives.
+
+If you need to create a native executable with `SEXEC`, use the program bytes
+after the 30-byte header and specify `11428` bytes of dataspace for QL Files
+1.0.0.
+
+The title bar shows the installed version.
 
 ## Browse directories
 
