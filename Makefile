@@ -8,9 +8,9 @@ SOURCES = qlfiles_asm qlfiles_defs.inc qlfiles_devices.inc qlfiles_directory.inc
           qlfiles_copy.inc qlfiles_transfer_ui.inc
 
 .PHONY: all clean
-all: build/qlfiles_project
+all: build/qlfiles
 
-build/qlfiles_project: $(SOURCES) build/version.inc
+build/qlfiles: $(SOURCES) build/version.inc
 	$(VASM) $(VASMFLAGS) -DQL_WRAPPED=1 -o $@ $<
 
 build/qlfiles_raw: $(SOURCES) build/version.inc
@@ -23,4 +23,4 @@ build:
 	mkdir -p $@
 
 clean:
-	$(RM) build/qlfiles_project build/qlfiles_raw build/version.inc
+	$(RM) build/qlfiles build/qlfiles_raw build/version.inc

@@ -60,10 +60,7 @@ window_open:
         bsr.s   window_setup_io
         tst.l   d0
         bne.s   .done
-        lea     WIN_LIMITS(a6),a1
-        moveq   #0,d2
-        moveq   #IOP_FLIM,d0
-        bsr.s   window_setup_io
+        bsr.s   window_read_limits
         tst.l   d0
         bne.s   .done
         bsr.s   window_layout
@@ -89,6 +86,17 @@ window_setup_io:
         movea.l WIN_CHANNEL(a6),a0
         trap    #3
         rts
+
+;------------------------------------------------------------------------------
+; window_read_limits
+; Input: A6 state with primary console open. Output: D0.L status and
+; WIN_LIMITS on success. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+window_read_limits:
+        lea     WIN_LIMITS(a6),a1
+        moveq   #0,d2
+        moveq   #IOP_FLIM,d0
+        bra.s   window_setup_io
 
 ;------------------------------------------------------------------------------
 ; window_layout
@@ -361,10 +369,11 @@ window_divider_drag:
 
 ;------------------------------------------------------------------------------
 ; window_geometry_apply
-; Input: D0.W drag kind, D1.W requested sidebar width, A1 proposed window
-; rectangle, A6 state. Output: applies the layout and saves the changed
-; preference. Modifies D0-D3, A0-A1 and CCR. Restores the previous layout if
-; PE rejects the new rectangle.
+; Input: D0.W drag kind (zero to fit a changed display without saving),
+; D1.W requested sidebar width, A1 proposed window rectangle, A6 state.
+; Output: applies the layout and saves any requested preference.
+; Modifies D0-D3, A0-A1 and CCR. Restores the previous layout if PE rejects
+; the new rectangle.
 ;------------------------------------------------------------------------------
 window_geometry_apply:
         move.l  d4,-(sp)
@@ -393,6 +402,9 @@ window_geometry_apply:
         bsr     window_scroll_devices
         clr.l   CLICK_ROW(a6)
         st      DRAW_PENDING(a6)
+        moveq   #0,d0
+        tst.w   d4
+        beq.s   .return
         move.w  d4,d0
         bsr     config_update
         bra.s   .return
@@ -413,12 +425,49 @@ window_geometry_apply:
         rts
 
 ;------------------------------------------------------------------------------
+; window_fit_display
+; Input: A6 state with fresh WIN_LIMITS. Output: D0.L status. Modifies
+; D0-D3, A0-A1 and CCR. If a smaller display cuts off any of the current
+; rectangle, fit it before dragging so both the frame and Escape have
+; a valid starting rectangle.
+;------------------------------------------------------------------------------
+window_fit_display:
+        lea     WIN_LIMITS(a6),a0
+        cmpi.w  #MIN_COLS*CHAR_W,RECT_W(a0)
+        blo.s   .too_small
+        cmpi.w  #MIN_ROWS*CHAR_H,RECT_H(a0)
+        blo.s   .too_small
+        lea     WIN_RECT(a6),a1
+        move.w  RECT_X(a1),d0
+        sub.w   RECT_X(a0),d0
+        bmi.s   .fit
+        add.w   RECT_W(a1),d0
+        cmp.w   RECT_W(a0),d0
+        bhi.s   .fit
+        move.w  RECT_Y(a1),d0
+        sub.w   RECT_Y(a0),d0
+        bmi.s   .fit
+        add.w   RECT_H(a1),d0
+        cmp.w   RECT_H(a0),d0
+        bhi.s   .fit
+        moveq   #0,d0
+        rts
+.fit:
+        moveq   #0,d0
+        move.w  SIDE_WIDTH(a6),d1
+        bra     window_geometry_apply
+.too_small:
+        moveq   #ERR_ORNG,d0
+        rts
+
+;------------------------------------------------------------------------------
 ; window_frame_drag
 ; Input: D0.W DRAG_MOVE or DRAG_SIZE, A6 state after a Hit. Output: D0.L
 ; zero to continue or a restore error. Modifies D0-D3, A0-A1 and CCR.
 ; Temporarily gives the primary console a screen-sized drawing area. PE owns
 ; the save areas for any covered windows. While the button is held, only the
-; four XOR edges change. Layout and preferences are applied on release.
+; four XOR edges change. Read the current limits at the start of each
+; gesture. Layout and preferences are applied on release.
 ;------------------------------------------------------------------------------
 window_frame_drag:
         movem.l d4-d7/a3-a5,-(sp)
@@ -426,8 +475,6 @@ window_frame_drag:
         movea.l sp,a4                          ; proposed rectangle
         lea     RECT_SIZE(sp),a5               ; last displayed rectangle
         move.w  d0,d4
-        move.l  WIN_RECT(a6),(a4)
-        move.l  WIN_RECT+RECT_X(a6),RECT_X(a4)
         move.l  POINTER_POS(a6),d5             ; pointer at grab
         move.l  d5,d6                          ; most recent pointer position
         moveq   #0,d7                          ; bit 0: full screen, bit 1: frame drawn
@@ -440,6 +487,14 @@ window_frame_drag:
         movea.l a1,a3
         tst.b   PE_BUTTON(a3)                  ; a keyboard Hit cannot start a drag
         beq     .done
+        bsr     window_read_limits
+        tst.l   d0
+        bne     .error
+        bsr     window_fit_display
+        tst.l   d0
+        bne     .error
+        move.l  WIN_RECT(a6),(a4)
+        move.l  WIN_RECT+RECT_X(a6),RECT_X(a4)
 .read:
         movea.l WIN_CHANNEL(a6),a0
         lea     POINTER(a6),a1

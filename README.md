@@ -16,13 +16,14 @@ the display allows it.
 
 ## Install and start
 
-Place `qlfiles_project` on a device your QL can access. Preserve its QDOS
-executable metadata if you transfer it to another device. For example, with
-QLbits installed and the distribution directory exposed as `SNL1_`:
+Download [qlfiles](bin/qlfiles) and place it on a device your QL can access.
+Preserve its QDOS executable metadata when transferring it between devices.
+With QLbits installed, you can copy it from `SNL1_` to `WIN1_` and start it
+with these commands.
 
 ```basic
-CP "snl1_qlfiles_project win1_qlfiles_project"
-EX win1_qlfiles_project
+CP "snl1_qlfiles win1_qlfiles"
+EX win1_qlfiles
 ```
 
 You can also use `EX` directly on an accessible device that recognizes the
@@ -79,12 +80,20 @@ pixels or more. Narrower windows show the date to leave room for filenames.
 - Drag the title bar to move the window or the **[/]** grip at the bottom
   right to resize it. An outline follows the pointer. Release the mouse button
   to apply the position or size, or press **Esc** during the drag to cancel.
+  Each drag uses the current screen bounds.
 - Drag the vertical divider to adjust the sidebar width.
+
+Before switching to a smaller screen mode, move and resize the entire window
+to fit within the new screen. SMSQ/E can close the job during the mode switch
+if the window extends outside those bounds. On QIMSI Gold, `DISP_MODE 6`
+leaves 512 × 384 pixels. You can also select the mode before launching QL Files.
 
 On launch QL Files creates the `qlfilescfg_` settings subdirectory beside
 the executable and writes an empty `config_json` if needed. For example,
-`EX win1_qlfiles_project` uses `win1_qlfilescfg_config_json`, and
-`EX win1_apps_qlfiles_project` uses `win1_apps_qlfilescfg_config_json`.
+`EX win1_qlfiles` uses `win1_qlfilescfg_config_json`, and
+`EX win1_apps_qlfiles` uses `win1_apps_qlfilescfg_config_json`.
+Installing `qlfiles` in the same directory as an earlier version reuses
+the existing settings.
 Use SMSQ/E's **EX** command from a writable directory that supports directory
 creation, exclusive file opens, and renaming. The full settings path must
 fit the QDOS filename limit. The remembered layout fits within the current
@@ -194,3 +203,9 @@ When two windows edit the same Favorite, the status bar can show
 
 Device drivers can return other codes. See the error keys in the
 [QDOS/SMS Reference Manual](https://dilwyn.theqlforum.com/docs/manuals/QDOS_SMS%20Reference%20Guide%20v4.8.pdf#page=196).
+
+## License
+
+Copyright 2026 Steve Jennen. Released under the [BSD 2-Clause License](LICENSE).
+
+Explore Steve Jennen’s other products and projects on [his GitHub profile](https://github.com/steve-at-oblique).
