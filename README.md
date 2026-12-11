@@ -51,7 +51,7 @@ executable header. The title bar shows the installed version.
 
 To give an existing directory a DEV alias, run a command such as
 `DEV_USE 1,"SNL2_"` in SuperBASIC. Click **[R]** or press **F5** to check for new
-devices or mappings and reload shared preferences. The **DEV1_** row opens
+devices or mappings and reload shared preferences. The **'DEV1_'** row opens
 the mapped directory and the path bar shows the actual location.
 
 Select one file or folder to read its full name in the status bar, even if
