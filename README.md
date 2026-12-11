@@ -204,8 +204,10 @@ When two windows edit the same Favorite, the status bar can show
 Device drivers can return other codes. See the error keys in the
 [QDOS/SMS Reference Manual](https://dilwyn.theqlforum.com/docs/manuals/QDOS_SMS%20Reference%20Guide%20v4.8.pdf#page=196).
 
+## Related Projects
+
+Interested in more software for the Sinclair QL? Visit my [GitHub profile](https://github.com/steve-at-oblique) for a collection of my other QL projects.
+
 ## License
 
 Copyright 2026 Steve Jennen. Released under the [BSD 2-Clause License](LICENSE).
-
-Explore Steve Jennen’s other products and projects on [his GitHub profile](https://github.com/steve-at-oblique).
