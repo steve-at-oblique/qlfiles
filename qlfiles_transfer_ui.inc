@@ -66,26 +66,10 @@ transfer_menu_paste:
         bra     transfer_paste
 
 ;------------------------------------------------------------------------------
-; transfer_progress / transfer_status_text
-; Input: A6 state. Output: updated footer or A1 advanced past its text
-; when building a full repaint. Modifies D0-D3, A0-A1 and CCR.
+; transfer_status_text
+; Input: A6 state, A1 output buffer. Output: A1 advanced past progress text.
+; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
-transfer_progress:
-        movem.l d4-d7,-(sp)
-        clr.l   DRAW_ERROR(a6)
-        move.w  WIN_ROWS(a6),d4
-        subq.w  #1,d4
-        moveq   #1,d5
-        moveq   #0,d2
-        move.w  WIN_COLS(a6),d3
-        subq.w  #5,d3
-        mulu    #CHAR_W,d3
-        moveq   #INK_WHITE,d1
-        bsr     window_fill_region
-        bsr     window_draw_status
-        movem.l (sp)+,d4-d7
-        rts
-
 transfer_status_text:
         lea     transfer_copying(pc),a0
         cmpi.b  #CLIP_CUT,CLIP_MODE(a6)

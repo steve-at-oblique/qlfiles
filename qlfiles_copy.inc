@@ -181,7 +181,7 @@ copy_write_file:
         move.l  COPY_HEADER+HDR_LENGTH(a1),d6
         move.l  #COPY_PROGRESS,TRANSFER_TICK(a6)
         move.l  d6,TRANSFER_BYTES(a6)
-        bsr     transfer_progress
+        bsr     window_progress
         bsr.s   copy_payload
         tst.l   d0
         bne.s   .close
@@ -274,7 +274,7 @@ copy_payload:
         bhi.s   copy_payload
         move.l  #COPY_PROGRESS,TRANSFER_TICK(a6)
         move.l  d6,TRANSFER_BYTES(a6)
-        bsr     transfer_progress
+        bsr     window_progress
         bra.s   copy_payload
 .complete:
         clr.l   TRANSFER_BYTES(a6)

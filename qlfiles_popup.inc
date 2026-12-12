@@ -258,6 +258,7 @@ popup_event:
         tst.w   d5
         beq.s   .rename
 .confirm:
+        bsr     action_prepare_delete
         moveq   #POP_DELETE,d0
         bsr     popup_dialog
         bra     .done
@@ -434,6 +435,11 @@ popup_event:
         bsr     action_delete
         bra     .done
 .dismiss:
+        cmpi.w  #POP_DELETE,d7
+        bne.s   .report
+        bsr     action_cancel_delete
+        bra.s   .close
+.report:
         cmpi.w  #POP_DELETE_ERRORS,d7
         bne.s   .close
         bsr     action_report_close
@@ -711,6 +717,18 @@ popup_draw:
         move.w  (a0)+,d0
         bsr     bytes_copy
         bsr     popup_buffer
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .warning
+        addq.w  #1,d4
+        lea     SELECT_NAME(a6),a1
+        bsr     popup_line
+.warning:
+        tst.b   DELETE_TREE(a6)
+        beq.s   .delete_button
+        addq.w  #1,d4
+        lea     tree_warning(pc),a1
+        bsr     popup_line
+.delete_button:
         lea     delete_button(pc),a1
 .buttons:
         move.w  POPUP_ROW(a6),d4
@@ -921,8 +939,13 @@ select_label:   dc.w 10
 refresh_label:  dc.w 7
                 dc.b 'Refresh'
                 even
-confirm_label:  dc.w 7
-                dc.b 'Delete '
+confirm_label:  dc.w .end-confirm_label-2
+                dc.b 'Permanently delete '
+.end:
+                even
+tree_warning:   dc.w .end-tree_warning-2
+                dc.b 'Includes all files and subfolders.'
+.end:
                 even
 item_label:     dc.w 6
                 dc.b ' item?'

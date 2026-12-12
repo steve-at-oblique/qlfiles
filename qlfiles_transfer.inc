@@ -65,7 +65,7 @@ transfer_paste:
         addq.l  #1,TRANSFER_INDEX(a6)
         clr.l   TRANSFER_BYTES(a6)
         clr.w   TRANSFER_LIMIT_PATH(a6)
-        bsr     transfer_progress
+        bsr     window_progress
         movea.l a4,a0
         bsr     transfer_one
         tst.l   d0
@@ -438,27 +438,15 @@ transfer_delete_copied:
         movea.l a2,a3
         cmpi.b  #TYPE_DIR,CLIP_RECORD_STATUS(a3)
         bne.s   .delete
-        movea.l a3,a0
-        bsr     transfer_scan_folder
-        tst.l   d0
-        bne.s   .done
-        move.w  NEXT_LIST+VEC_COUNT(a6),d0
-        or.w    NEXT_LIST+LIST_FILES+VEC_COUNT(a6),d0
-        move.w  d0,-(sp)
-        lea     NEXT_LIST(a6),a2
-        bsr     directory_free
-        tst.w   (sp)+
-        bne.s   .not_empty
+        bsr     action_remove_empty
+        bra.s   .result
 .delete:
-        movea.l a3,a0
-        moveq   #IOA_DELF,d0
-        trap    #2
+        bsr     action_remove_item
+.result:
         tst.l   d0
         bne.s   .done
         addq.l  #1,d4
         bra.s   .next
-.not_empty:
-        move.l  #DELETE_NOT_EMPTY,d0
 .done:
         movem.l (sp)+,d4/a2-a3
         rts

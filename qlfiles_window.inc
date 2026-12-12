@@ -977,6 +977,9 @@ window_event:
         cmpi.w  #REFRESH_WIDTH,d4
         bhs     .continue
 .refresh:
+        ; Reload the open listing first so its repaint cannot clear a
+        ; subsequent settings or discovery error. No path is a no-op.
+        bsr     app_reload
         bsr     config_reload_devices
         bra     .continue
 .device_heading:
@@ -1858,6 +1861,27 @@ window_drag_delta:
         rts
 
 ;------------------------------------------------------------------------------
+; window_progress
+; Input: A6 state. Output: repaints just the footer before synchronous I/O.
+; Modifies D0-D3, A0-A1, CCR, TEXT_BUFFER and DRAW_ERROR.
+;------------------------------------------------------------------------------
+window_progress:
+        movem.l d4-d7,-(sp)
+        clr.l   DRAW_ERROR(a6)
+        move.w  WIN_ROWS(a6),d4
+        subq.w  #1,d4
+        moveq   #1,d5
+        moveq   #0,d2
+        move.w  WIN_COLS(a6),d3
+        subq.w  #5,d3
+        mulu    #CHAR_W,d3
+        moveq   #INK_WHITE,d1
+        bsr     window_fill_region
+        bsr     window_draw_status
+        movem.l (sp)+,d4-d7
+        rts
+
+;------------------------------------------------------------------------------
 ; window_draw_status
 ; Input: A6 state. Output: status message, full selected name, or counts.
 ; Modifies D0-D3, D6-D7, A0-A1 and CCR.
@@ -1869,6 +1893,8 @@ window_draw_status:
         moveq   #INK_BLACK,d1
         bsr     window_ink
         lea     TEXT_BUFFER(a6),a1
+        cmpi.b  #STATUS_CHECK,STATUS_KIND(a6)
+        beq     .checking
         cmpi.b  #STATUS_TRANSFER,STATUS_KIND(a6)
         beq     .transfer
         cmpi.b  #STATUS_PREF_ERR,STATUS_KIND(a6)
@@ -1920,6 +1946,12 @@ window_draw_status:
         move.w  (a0)+,d0
         bsr     bytes_copy
         bra.s   .write_buffer
+.checking:
+        lea     checking_text(pc),a0
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        lea     PROBE_PATH(a6),a0
+        bra.s   .append_path
 .loading:
         lea     reading_text(pc),a0
         bra.s   .target_path
@@ -1955,6 +1987,7 @@ window_draw_status:
         move.w  (a0)+,d0
         bsr     bytes_copy
         lea     NEXT_PATH(a6),a0
+.append_path:
         move.w  (a0)+,d0
         bsr     bytes_copy
 .write_buffer:
@@ -2167,6 +2200,11 @@ initial_text:
 no_devices_text:
         dc.w    .end-no_devices_text-2
         dc.b    'No accessible directory devices.'
+.end:
+        even
+checking_text:
+        dc.w    .end-checking_text-2
+        dc.b    'Checking '
 .end:
         even
 scanning_text:

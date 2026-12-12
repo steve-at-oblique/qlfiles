@@ -152,7 +152,7 @@ ROW_DATE        equ     4                       ; long native update date, 0 abs
 ROW_TYPE        equ     8                       ; byte native file type
 ROW_NAME_LEN    equ     9                       ; byte leaf name length
 ROW_NAME        equ     10                      ; leaf name bytes, case preserved
-ROW_PICK        equ     ROW_NAME+NAME_MAX        ; long: 0 clear, 1 selected, <0 delete error
+ROW_PICK        equ     ROW_NAME+NAME_MAX        ; long: 0 clear, positive selected, <0 delete error
 ROW_SIZE        equ     ROW_PICK+4
 
 DEV_NAME        equ     0                       ; counted full device name
@@ -199,6 +199,7 @@ STATUS_ERROR    equ     2
 STATUS_SCAN_ERR equ     3
 STATUS_PREF_ERR equ     4
 STATUS_TRANSFER equ     5
+STATUS_CHECK    equ     6                       ; transient discovery footer
 SORT_NAME       equ     0
 SORT_SIZE       equ     1
 SORT_DATE       equ     2
@@ -243,7 +244,8 @@ ROOT_LENGTH     equ     SORT_DESC+1             ; byte physical prefix length
 NEXT_ROOT       equ     ROOT_LENGTH+1           ; byte pending prefix length
 PARENT_DEPTH    equ     NEXT_ROOT+1             ; byte number of recorded parents
 STATUS_KIND     equ     PARENT_DEPTH+1          ; byte STATUS_*
-STATUS_CODE     equ     STATUS_KIND+2           ; long QDOS status, even aligned
+DELETE_TREE     equ     STATUS_KIND+1          ; byte recursive warning in Delete dialog
+STATUS_CODE     equ     DELETE_TREE+1           ; long QDOS status, even aligned
 LIST_FIRST      equ     STATUS_CODE+4           ; long first visible row
 CLICK_ROW       equ     LIST_FIRST+4            ; long pending row + 1, zero if none
 CURRENT_LIST    equ     CLICK_ROW+4             ; LIST_SIZE

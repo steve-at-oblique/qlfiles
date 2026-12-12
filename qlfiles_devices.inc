@@ -221,6 +221,100 @@ devices_snapshot:
         rts
 
 ;------------------------------------------------------------------------------
+; devices_skipped
+; Input: A2 snapshot entry, A6 state. Output: D0.W nonzero for an exact
+; usage-name match. Modifies D0-D3, A0-A1 and CCR. The original EXEC stack
+; above the state stays valid for the job's lifetime. Read its counted
+; command after the channel IDs once per driver, outside SMS.XTOP.
+;------------------------------------------------------------------------------
+devices_skipped:
+        lea     APP_STATE(a6),a0
+        moveq   #0,d0
+        move.w  (a0)+,d0
+        lsl.l   #2,d0
+        adda.l  d0,a0
+        moveq   #0,d1
+        move.w  (a0)+,d1
+        lea     (a0,d1.l),a1
+.option:
+        cmpi.l  #4,d1                           ; need at least "-s x"
+        blo.s   .keep
+        subq.l  #1,d1
+        move.b  (a0)+,d0
+        cmpi.b  #' ',d0
+        beq.s   .option
+        cmpi.b  #'-',d0
+        bne.s   .keep
+        move.b  (a0)+,d0
+        andi.b  #$df,d0
+        cmpi.b  #'S',d0
+        bne.s   .keep
+        cmpi.b  #' ',(a0)+
+        bne.s   .keep
+.token:
+        moveq   #0,d2
+.space:
+        cmpa.l  a1,a0
+        bhs.s   .keep
+        cmpi.b  #' ',(a0)+
+        beq.s   .space
+        subq.l  #1,a0
+.match:
+        cmpa.l  a1,a0
+        bhs.s   .end
+        move.b  (a0)+,d3
+        cmpi.b  #',',d3
+        beq.s   .end
+        cmpi.b  #' ',d3
+        beq.s   .trailing
+        cmp.w   DRV_LENGTH(a2),d2
+        bhs.s   .discard
+        andi.b  #$df,d3
+        cmp.b   DRV_NAME(a2,d2.w),d3
+        bne.s   .discard
+        addq.w  #1,d2
+        bra.s   .match
+.trailing:
+        cmpa.l  a1,a0
+        bhs.s   .end
+        cmpi.b  #' ',(a0)
+        bne.s   .delimiter
+        addq.l  #1,a0
+        bra.s   .trailing
+.delimiter:
+        cmpi.b  #',',(a0)+
+        bne.s   .discard
+.end:
+        cmp.w   DRV_LENGTH(a2),d2
+        bne.s   .token
+        moveq   #1,d0
+        rts
+.discard:
+        cmpa.l  a1,a0
+        bhs.s   .keep
+        cmpi.b  #',',(a0)+
+        bne.s   .discard
+        bra.s   .token
+.keep:
+        moveq   #0,d0
+        rts
+
+;------------------------------------------------------------------------------
+; devices_show_unit
+; Input: A2 driver, D5.W unit, A6 state. Output: counted PROBE_PATH and
+; updated footer. Modifies D0-D3, A0-A1 and CCR. Preserve any pending
+; settings error for the final redraw after discovery.
+;------------------------------------------------------------------------------
+devices_show_unit:
+        lea     PROBE_PATH(a6),a1
+        bsr     devices_make_name
+        move.b  STATUS_KIND(a6),-(sp)
+        move.b  #STATUS_CHECK,STATUS_KIND(a6)
+        bsr     window_progress
+        move.b  (sp)+,STATUS_KIND(a6)
+        rts
+
+;------------------------------------------------------------------------------
 ; devices_step
 ; Input: A6 state with an active scan. Output: advances discovery or commits
 ; all rows. Modifies D0-D3, A0-A1 and CCR. The event loop yields between
@@ -236,6 +330,14 @@ devices_step:
         mulu    #DRV_SIZE,d4
         movea.l SCAN_DRIVERS+VEC_DATA(a6),a2
         adda.l  d4,a2
+        cmpi.w  #1,SCAN_UNIT(a6)
+        bne.s   .unit
+        bsr     devices_skipped
+        tst.w   d0
+        beq.s   .classify
+        addq.w  #1,SCAN_DRIVER(a6)
+        bra.s   .next_driver
+.classify:
         cmpi.b  #DRV_ALIAS,DRV_KIND(a2)
         bne.s   .unit
         addq.w  #1,SCAN_DRIVER(a6)
@@ -243,6 +345,7 @@ devices_step:
         bra.s   .next_driver
 .unit:
         move.w  SCAN_UNIT(a6),d5
+        bsr     devices_show_unit
         cmpi.b  #DRV_RAM,DRV_KIND(a2)
         bne.s   .probe
         move.w  d5,d0
@@ -251,8 +354,6 @@ devices_step:
         beq.s   .advance
         bra.s   .available
 .probe:
-        lea     PROBE_PATH(a6),a1
-        bsr     devices_make_name
         lea     PROBE_PATH(a6),a0
         bsr     devices_probe
         tst.l   d0
@@ -286,6 +387,7 @@ devices_step:
         adda.l  d4,a2
         moveq   #0,d5
         move.w  SCAN_UNIT(a6),d5
+        bsr     devices_show_unit
         bsr     devices_alias_target
         tst.l   d0
         bne.s   .next_alias

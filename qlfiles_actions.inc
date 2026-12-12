@@ -7,8 +7,8 @@
 ; License:     BSD 2-Clause
 ; SPDX-License-Identifier: BSD-2-Clause
 ;
-; Same-directory filesystem operations. OPEN, RNAM, DELF and close handling
-; follow the QLbits file commands.
+; Filesystem operations including recursive deletion. OPEN, RNAM, DELF
+; and close handling follow the QLbits file commands.
 ;==============================================================================
 
 ;------------------------------------------------------------------------------
@@ -34,6 +34,63 @@ app_reload:
 .done:
         rts
 
+PICK_TREE       equ     2                       ; selected nonempty folder at confirmation
+
+;------------------------------------------------------------------------------
+; action_prepare_delete / action_cancel_delete
+; Input: A6 state. Output: mark selected nonempty folders and request a
+; single recursive warning, or restore ordinary selection on cancel.
+; Modifies D0-D3, A0-A1 and CCR. An unreadable or empty folder never grants
+; permission to descend, even when another selected folder is nonempty.
+;------------------------------------------------------------------------------
+action_prepare_delete:
+        ; Preserve the attempted path displayed for a previous navigation
+        ; failure. The inspection scans use NEXT_PATH for each folder.
+        lea     -PATH_SIZE(sp),sp
+        lea     NEXT_PATH(a6),a0
+        movea.l sp,a1
+        bsr     transfer_copy_path
+        moveq   #1,d0
+        bsr.s   action_mark_folders
+        movea.l sp,a0
+        lea     NEXT_PATH(a6),a1
+        bsr     transfer_copy_path
+        lea     PATH_SIZE(sp),sp
+        rts
+
+action_cancel_delete:
+        moveq   #0,d0
+; D0.B selects inspection (nonzero) or reset. Same contract as above.
+action_mark_folders:
+        movem.l d4-d5/a2,-(sp)
+        move.b  d0,d5
+        clr.b   DELETE_TREE(a6)
+        moveq   #0,d4
+.next:
+        cmp.w   CURRENT_LIST+LIST_DIRS+VEC_COUNT(a6),d4
+        bhs.s   .done
+        move.l  d4,d0
+        bsr     directory_row_at
+        addq.l  #1,d4
+        tst.l   ROW_PICK(a2)
+        ble.s   .next
+        move.l  #1,ROW_PICK(a2)
+        tst.b   d5
+        beq.s   .next
+        bsr     action_delete_path
+        tst.l   d0
+        bne.s   .next
+        lea     ACTION_PATH(a6),a0
+        bsr     action_check_empty
+        cmpi.l  #DELETE_NOT_EMPTY,d0
+        bne.s   .next
+        move.l  #PICK_TREE,ROW_PICK(a2)
+        st      DELETE_TREE(a6)
+        bra.s   .next
+.done:
+        movem.l (sp)+,d4-d5/a2
+        rts
+
 ;------------------------------------------------------------------------------
 ; action_delete
 ; Input: A6 state with confirmed selection. Output: refreshed list and, if
@@ -44,6 +101,7 @@ app_reload:
 action_delete:
         movem.l d4/a2,-(sp)
         clr.b   POPUP_KIND(a6)
+        clr.b   DELETE_TREE(a6)
         st      LIST_STALE(a6)
         moveq   #0,d4
 .next:
@@ -63,7 +121,7 @@ action_delete:
 .refresh:
         clr.l   SELECT_COUNT(a6)
         clr.l   SELECT_ANCHOR(a6)
-        bsr.s   app_reload
+        bsr     app_reload
         tst.l   FAIL_COUNT(a6)
         beq.s   .done
         move.l  #-1,FAIL_INDEX(a6)
@@ -76,17 +134,62 @@ action_delete:
         rts
 
 ;------------------------------------------------------------------------------
+; action_delete_path
+; Input: A2 selected row, A6 state. Output: D0.L status and validated
+; ACTION_PATH. Modifies D0-D3, A0-A1 and CCR. Reject traversal names and
+; protect the settings tree when removing a folder or its ancestors.
+;------------------------------------------------------------------------------
+action_delete_path:
+        lea     CURRENT_PATH(a6),a0
+        lea     ACTION_PATH(a6),a1
+        bsr     transfer_join_row
+        tst.l   d0
+        bne.s   .done
+        cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
+        bne.s   .done
+        tst.w   CONFIG_DIRECTORY(a6)
+        beq.s   .done
+        lea     ACTION_PATH(a6),a0
+        bra     transfer_protect_path
+.done:
+        rts
+
+;------------------------------------------------------------------------------
 ; action_delete_row
-; Input: A2 selected row, A6 state. Output: D0.L QDOS status or
-; DELETE_NOT_EMPTY when the directory contains live entries. Modifies D0-D3,
-; A0-A1 and CCR. Confirm existence because some drivers accept DELF on a
-; missing file. The device makes the final decision after the empty check.
+; Input: A2 confirmed row, A6 state. Output: D0.L first deletion failure
+; or zero. Modifies D0-D3, A0-A1 and CCR. Only roots marked before the
+; dialog can authorize deleting children.
 ;------------------------------------------------------------------------------
 action_delete_row:
-        bsr     action_row_path
-        lea     ACTION_PATH(a6),a0
+        bsr.s   action_delete_path
+        tst.l   d0
+        bne.s   .done
+        move.l  a3,-(sp)
+        lea     ACTION_PATH(a6),a3
         cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
-        beq.s   .check_dir
+        bne.s   .node
+        cmpi.l  #PICK_TREE,ROW_PICK(a2)
+        beq.s   .node
+        bsr     action_remove_empty
+        bra.s   .restore
+.node:
+        bsr.s   action_delete_node
+.restore:
+        movea.l (sp)+,a3
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; action_delete_node
+; Input: A3 writable counted item path without added separator, A2 row,
+; A6 state. Output: D0.L status. Modifies D0-D3, A0-A1 and CCR. Recheck
+; files before DELF so a missing item or replacement folder is never
+; treated as a confirmed file.
+;------------------------------------------------------------------------------
+action_delete_node:
+        movea.l a3,a0
+        cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
+        beq.s   action_delete_folder
         lea     DIR_BUFFER(a6),a1
         moveq   #HDR_NAME,d2
         bsr     directory_read_header
@@ -96,16 +199,92 @@ action_delete_row:
         blo.s   .missing
         cmpi.b  #TYPE_DIR,DIR_BUFFER+HDR_TYPE(a6)
         beq.s   .missing
-        bra.s   .delete
-.check_dir:
-        lea     NEXT_PATH(a6),a1
-        move.w  (a0),d0
-        addq.w  #2,d0
-        bsr     bytes_copy
-        move.b  #'_',(a1)
-        addq.w  #1,NEXT_PATH(a6)
-        move.b  ROOT_LENGTH(a6),NEXT_ROOT(a6)
-        bsr     directory_scan
+        bra     action_remove_item
+.done:
+        rts
+.missing:
+        moveq   #ERR_FDNF,d0
+        rts
+
+;------------------------------------------------------------------------------
+; action_delete_folder
+; Input: A0 and A3 point to the same writable folder path, A6 state.
+; Output: D0.L first child or folder error, zero on success. Modifies
+; D0-D3, A0-A1 and CCR. Each level owns one snapshot and one child path.
+; Each descent consumes at least two of the 36 name bytes. Unwind all
+; snapshots on failure and leave the affected ancestors in place.
+;------------------------------------------------------------------------------
+action_delete_folder:
+        bsr     transfer_scan_folder
+        tst.l   d0
+        bne.s   .done
+        movem.l d4/a2-a4,-(sp)
+        lea     -LIST_SIZE-PATH_SIZE(sp),sp
+        movea.l sp,a4
+        lea     NEXT_LIST(a6),a0
+        movea.l a4,a1
+        bsr     app_move_list
+        movea.l a3,a0
+        bsr     transfer_add_separator
+        moveq   #0,d4
+.next:
+        movea.l a4,a2
+        move.l  d4,d0
+        bsr     directory_list_row
+        move.l  a2,d0
+        beq.s   .release
+        movea.l a3,a0
+        lea     LIST_SIZE(a4),a1
+        bsr     transfer_join_row
+        tst.l   d0
+        bne.s   .release
+        move.l  a3,-(sp)
+        lea     LIST_SIZE(a4),a3
+        bsr.s   action_delete_node
+        movea.l (sp)+,a3
+        tst.l   d0
+        bne.s   .release
+        addq.l  #1,d4
+        bra.s   .next
+.release:
+        subq.w  #1,(a3)
+        move.l  d0,-(sp)
+        movea.l a4,a2
+        bsr     directory_free
+        move.l  (sp)+,d0
+        lea     LIST_SIZE+PATH_SIZE(sp),sp
+        movem.l (sp)+,d4/a2-a4
+        tst.l   d0
+        beq.s   action_remove_empty
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; action_remove_empty / action_remove_item
+; Input: A3 counted item, A6 state. Output: D0.L deletion status. Modifies
+; D0-D3, A0-A1 and CCR. Both Delete and Cut recheck folders immediately
+; before removal to catch entries added after the snapshot.
+;------------------------------------------------------------------------------
+action_remove_empty:
+        movea.l a3,a0
+        bsr.s   action_check_empty
+        tst.l   d0
+        beq.s   action_remove_item
+        rts
+action_remove_item:
+        movea.l a3,a0
+        moveq   #IOA_DELF,d0
+        trap    #2
+        rts
+
+;------------------------------------------------------------------------------
+; action_check_empty
+; Input: A0 counted folder, A6 state, NEXT_LIST empty. Output: D0.L zero,
+; DELETE_NOT_EMPTY or scan error. Modifies D0-D3, A0-A1 and CCR. Release
+; the temporary listing before returning to the caller.
+;------------------------------------------------------------------------------
+action_check_empty:
+        bsr     transfer_scan_folder
         tst.l   d0
         bne.s   .done
         move.l  a2,-(sp)
@@ -114,21 +293,13 @@ action_delete_row:
         or.w    LIST_FILES+VEC_COUNT(a2),d0
         move.w  d0,-(sp)
         bsr     directory_free
-        move.w  (sp)+,d1
-        movea.l (sp)+,a2
-        tst.w   d1
-        bne.s   .not_empty
-.delete:
-        lea     ACTION_PATH(a6),a0
-        moveq   #IOA_DELF,d0
-        trap    #2
-.done:
-        rts
-.missing:
-        moveq   #ERR_FDNF,d0
-        rts
-.not_empty:
+        moveq   #0,d0
+        tst.w   (sp)+
+        beq.s   .restore
         move.l  #DELETE_NOT_EMPTY,d0
+.restore:
+        movea.l (sp)+,a2
+.done:
         rts
 
 ;------------------------------------------------------------------------------

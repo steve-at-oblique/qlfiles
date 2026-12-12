@@ -35,9 +35,29 @@ You can also use `EX` directly from the following emulator host drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
 after the 30-byte header and specify `11428` bytes of dataspace for QL Files
-1.0.0.
+1.0.0 through 1.3.0.
 
 The title bar shows the installed version.
+
+### Skip devices during startup and refresh
+
+Starting with QL Files 1.1.0, the status bar shows the unit being checked, for
+example `Checking FLP1_`. If startup stalls, note the last unit shown.
+To skip all units of one or more devices, start a new window with `-s`.
+
+```basic
+EX win1_qlfiles;"-s flp"
+EX win1_qlfiles;"-s flp,win,ram"
+```
+
+Use the device names shown by SMSQ/E, without unit numbers or underscores.
+Names are case-insensitive. If you renamed WIN to SSD, use `ssd`.
+The list applies to automatic checks in that window, including **F5**.
+DEV mappings need an available target. Use `-s dev` to skip alias checks.
+
+QL Files still reads settings beside the executable. Opening a path or
+Favorite manually can still access a skipped drive. Launch without `-s`
+to check all devices again.
 
 ## Browse directories
 
@@ -60,9 +80,13 @@ The title bar shows the installed version.
    open, Escape dismisses it first.
 
 To give an existing directory a DEV alias, run a command such as
-`DEV_USE 1,"SNL2_"` in SuperBASIC. Click **[R]** or press **F5** to check for new
-devices or mappings and reload shared preferences. The **'DEV1_'** row opens
-the mapped directory and the path bar shows the actual location.
+`DEV_USE 1,"SNL2_"` in SuperBASIC. The **'DEV1_'** row opens the mapped
+directory and the path bar shows the actual location.
+
+Click **[R]** or press **F5** to check for new devices or mappings and reload
+shared preferences. Starting with QL Files 1.2.0, both controls also reload
+the open directory. A successful reload clears the selection and keeps the
+scroll position as far as the updated listing allows.
 
 Select one file or folder to read its full name in the status bar, even if
 the listing clips it with dots. With no selection or several items selected,
@@ -128,10 +152,21 @@ locations per window.
   the caret. Rub Out (Ctrl+Left) or Backspace removes the character to its
   left, and Ctrl+Right removes the character under it. Click **OK** to save
   or **Cancel** to discard your changes.
-- Check the item count before confirming deletion. Files and empty folders
-  can be deleted. The report shows **Folder is not empty.** for a
-  folder that still contains files or subfolders. Each report includes the
-  name of the failed item. Use **Next** to move through the errors.
+- **Delete is permanent.** Starting with QL Files 1.3.0, deleting a nonempty
+  folder also deletes all its files and subfolders. Check the selected item
+  count and the warning before clicking **Delete**. One confirmation covers
+  the entire selection, including every level of each folder. **Cancel** or
+  Escape leaves everything untouched.
+- Close files and stop other jobs writing to the folder before deleting it.
+  On SMSQmulator, a newly created WIN file can be invisible until its first
+  close. The drive can allow its folder to be removed in the meantime.
+- QL Files protects its active settings folder and its parent folders from
+  recursive deletion. If a selected empty folder gains a file while the
+  confirmation is open, QL Files leaves that folder in place.
+- If an item cannot be removed, QL Files stops deleting that folder and
+  continues with the other selected items. Files already deleted cannot be
+  restored. The report names the selected item and gives the first error.
+  Use **Next** to review additional failures.
 - Right-click the current directory path at the top of the window or empty
   space in the listing for **New Folder**, **Select All**, or **Refresh**.
   The path bar works even when files fill the listing. The listing reloads
@@ -155,6 +190,9 @@ NFA driver can reject some nested host directories with literal underscores.
 3. If a destination file already exists, choose **Replace**, **Replace All**,
    **Skip**, **Skip All**, or **Cancel**. The **All** choices apply to the
    remaining conflicts in this paste. Cancel stops the remaining work.
+
+After moving items between windows, press **F5** in the source window to
+update its listing.
 
 Folders are copied recursively. If a folder of the same name already exists,
 its contents are merged and conflicting files are handled individually.
