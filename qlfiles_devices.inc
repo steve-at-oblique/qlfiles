@@ -17,6 +17,7 @@ SYS_FSDD        equ     $100
 SYS_FSD_COUNT   equ     16
 IOD_IOLK        equ     $18
 IOD_DNUS        equ     $3c
+SERNET_ID       equ     $40                     ; fixed signature in SERNET driver linkage
 IOD_DNAM        equ     $42
 IOD_DRLK        equ     $10
 IOD_DNUM        equ     $14
@@ -30,6 +31,7 @@ DRV_UNITS       equ     7                       ; byte initialized RAM unit mask
 DRV_SIZE        equ     8
 DRV_RAM         equ     1
 DRV_ALIAS       equ     2
+DRV_EXCLUDED    equ     3                       ; reserve usage name without probing
 
 ; DEV extension Thing parameter conventions, from SMSQ/E keys/thg.
 TH_CODE         equ     $18
@@ -80,6 +82,15 @@ devices_refresh:
         bsr.s   devices_allocate
         tst.l   d0
         bne.s   .failed
+        ; Only resolved aliases write a path. Start every staged slot
+        ; empty, including when DEV is absent or skipped. Keep the live
+        ; paths paired with the visible rows until devices_commit.
+        lea     NEXT_ALIAS_PATHS(a6),a0
+        moveq   #DEVICE_UNITS-1,d0
+.clear_alias:
+        clr.w   (a0)
+        lea     PATH_SIZE(a0),a0
+        dbra    d0,.clear_alias
         clr.w   SCAN_DRIVER(a6)
         clr.w   SCAN_ALIAS(a6)
         move.w  #1,SCAN_UNIT(a6)
@@ -170,17 +181,27 @@ devices_snapshot:
 .save_driver:
         move.w  VEC_COUNT(a0),d0
         cmp.w   VEC_CAP(a0),d0
-        bhs.s   .full
+        bhs     .full
         move.w  d4,DRV_LENGTH(a2)
         move.l  d5,DRV_NAME(a2)
         clr.w   DRV_KIND(a2)
 
-        ; Classify the exceptions by original driver name, so RAM_USE and
-        ; DEV_USEN do not bypass their special handling.
+        ; SERNET 2.18-3.01 locates its own driver by this signature,
+        ; which overlaps IOD_DNAM. Retain its usage name so a later
+        ; driver with the same name cannot trigger a station open.
+        cmpi.l  #'SNET',SERNET_ID-IOD_IOLK(a4)
+        bne.s   .standard
+.exclude:
+        move.b  #DRV_EXCLUDED,DRV_KIND(a2)
+        bra.s   .saved
+.standard:
+        ; Classify by original name even after PTH_USE, RAM_USE or DEV_USEN.
         cmpi.w  #3,IOD_DNAM-IOD_IOLK(a4)
         bne.s   .saved
         move.l  IOD_DNAM+2-IOD_IOLK(a4),d0
         andi.l  #$ffffff00,d0
+        cmpi.l  #'PTH'<<8,d0                    ; search list, not a directory root
+        beq.s   .exclude
         cmpi.l  #'DEV'<<8,d0
         bne.s   .check_ram
         move.b  #DRV_ALIAS,DRV_KIND(a2)
@@ -332,9 +353,12 @@ devices_step:
         adda.l  d4,a2
         cmpi.w  #1,SCAN_UNIT(a6)
         bne.s   .unit
+        cmpi.b  #DRV_EXCLUDED,DRV_KIND(a2)
+        beq.s   .skip_driver
         bsr     devices_skipped
         tst.w   d0
         beq.s   .classify
+.skip_driver:
         addq.w  #1,SCAN_DRIVER(a6)
         bra.s   .next_driver
 .classify:

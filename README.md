@@ -35,11 +35,16 @@ You can also use `EX` directly from the following emulator host drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
 after the 30-byte header and specify `11428` bytes of dataspace for QL Files
-1.0.0 through 1.3.0.
+1.0.0 through 1.3.2.
 
 The title bar shows the installed version.
 
 ### Skip devices during startup and refresh
+
+QL Files 1.3.2 automatically skips SERNET stations and PTH search paths
+during startup and refresh, even if you rename either driver. SNL drives
+are still checked. To skip SUB drives as well, use `-s sub` or the name
+you assigned with `SUB_USE`.
 
 Starting with QL Files 1.1.0, the status bar shows the unit being checked, for
 example `Checking FLP1_`. If startup stalls, note the last unit shown.
@@ -57,7 +62,7 @@ DEV mappings need an available target. Use `-s dev` to skip alias checks.
 
 QL Files still reads settings beside the executable. Opening a path or
 Favorite manually can still access a skipped drive. Launch without `-s`
-to check all devices again.
+to clear your exclusions. SERNET and PTH remain excluded.
 
 ## Browse directories
 
@@ -81,7 +86,9 @@ to check all devices again.
 
 To give an existing directory a DEV alias, run a command such as
 `DEV_USE 1,"SNL2_"` in SuperBASIC. The **'DEV1_'** row opens the mapped
-directory and the path bar shows the actual location.
+directory and the path bar shows the actual location. To remove the mapping,
+run `DEV_USE 1` and press **F5** in QL Files. Once the scan finishes,
+**[Path]** no longer resolves `DEV1_` to its former directory.
 
 Click **[R]** or press **F5** to check for new devices or mappings and reload
 shared preferences. Starting with QL Files 1.2.0, both controls also reload
