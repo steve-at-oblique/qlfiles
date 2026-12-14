@@ -5,7 +5,8 @@ SOURCES = qlfiles_asm qlfiles_defs.inc qlfiles_devices.inc qlfiles_directory.inc
           qlfiles_window.inc qlfiles_format.inc qlfiles_selection.inc \
           qlfiles_actions.inc qlfiles_popup.inc qlfiles_navigation.inc qlfiles_sidebar.inc \
           qlfiles_config.inc qlfiles_json.inc qlfiles_clipboard.inc qlfiles_transfer.inc \
-          qlfiles_copy.inc qlfiles_transfer_ui.inc qlfiles_file.inc
+          qlfiles_copy.inc qlfiles_transfer_ui.inc qlfiles_file.inc \
+          qlfiles_associations.inc qlfiles_dialog.inc qlfiles_apps.inc qlfiles_open_with.inc
 
 .PHONY: all clean
 all: build/qlfiles

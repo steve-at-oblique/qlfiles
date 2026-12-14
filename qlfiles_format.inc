@@ -104,7 +104,7 @@ format_error_reason:
         beq     .done
         lea     error_exists(pc),a0
         cmpi.l  #ERR_FEX,d0
-        beq.s   .done
+        beq     .done
         lea     error_in_use(pc),a0
         cmpi.l  #ERR_FDIU,d0
         beq.s   .done
@@ -134,6 +134,9 @@ format_error_reason:
         beq.s   .done
         lea     error_file_not_exec(pc),a0
         cmpi.l  #FILE_NOT_EXEC,d0
+        beq.s   .done
+        lea     apps_conflict(pc),a0
+        cmpi.l  #RULE_CHANGED,d0
         beq.s   .done
         suba.l  a0,a0
 .done:

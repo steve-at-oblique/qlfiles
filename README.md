@@ -3,7 +3,8 @@
 QL Files is a graphical file manager for the Sinclair QL. Browse drives,
 navigate through folders, and pin frequently used locations in Favorites.
 Copy and move files and folders between drives and QL Files windows,
-run QDOS programs, and inspect file properties.
+run QDOS programs, open documents in your preferred viewers and editors,
+and inspect file properties.
 The listing shows filename, size in bytes, and modified date and time, with
 folders grouped before files. The default window is 640 × 480 pixels where
 the display allows it.
@@ -11,7 +12,7 @@ the display allows it.
 ## Requirements
 
 - A Sinclair QL or emulator running SMSQ/E with the Pointer Environment.
-- A mouse and a display of at least 324 × 110 pixels.
+- A mouse and a display of at least 324 × 140 pixels.
 - A directory device configured in SMSQ/E. Configure your drives and any
   remote server in the operating environment before opening them in QL Files.
 
@@ -35,8 +36,8 @@ You can also use `EX` directly from the following emulator host drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
-after the 30-byte header. Specify `11516` bytes of dataspace for QL Files
-1.4.0 or `11428` bytes for versions 1.0.0 through 1.3.4.
+after the 30-byte header. Specify `16484` bytes of dataspace for QL Files
+1.5.0 through 1.5.4, `11516` for 1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
 
 The title bar shows the installed version.
 
@@ -78,9 +79,10 @@ to clear your exclusions. The automatic exclusions still apply.
    the path bar to jump directly to it. If you leave a Favorite by opening
    a subfolder, clicking **^**, or following a breadcrumb, the sidebar
    highlights the drive.
-3. Click **[Path]** to enter a full QL directory path. For example, enter
-   `win1_sources_` or `snl2_projects_` and press Return. The final
-   directory underscore is optional.
+3. Click **[Path]** to edit the current directory path. The caret starts at
+   the end. Enter a full path such as `win1_sources_` or `snl2_projects_`
+   and click **[Open]** or press Return. The final underscore is optional.
+   **[Cancel]**, the dialog's **[X]** and Escape leave the directory unchanged.
 4. Click **Name**, **Size**, or **Modified** to sort. Click the same heading
    again to reverse the order. Folders stay above files in either direction.
    Scroll using the arrows or thumb next to an overflowing section. The Up,
@@ -138,15 +140,16 @@ the executable and writes an empty `config_json` if needed. For example,
 `EX win1_qlfiles` uses `win1_qlfilescfg_config_json`, and
 `EX win1_apps_qlfiles` uses `win1_apps_qlfilescfg_config_json`.
 Installing `qlfiles` in the same directory as an earlier version reuses
-the existing settings.
+the existing settings. Close older copies before saving your first file
+association. Versions before 1.5.0 cannot read settings containing rules.
 Use SMSQ/E's **EX** command from a writable directory that supports directory
 creation, exclusive file opens, and renaming. The full settings path must
 fit the QDOS filename limit. The remembered layout fits within the current
 display.
 
 Copies launched from the same directory save changes immediately to the
-same settings file. Press **F5** in another window to load the latest Favorites
-and hidden-device preferences. Each window keeps its own open location and
+same settings file. Press **F5** in another window to load the latest Favorites,
+hidden devices and file associations. Each window keeps its own open location and
 history. QL Files holds up to 32 Favorites, 64 hidden devices, and 24 history
 locations per window.
 
@@ -192,18 +195,126 @@ NFA driver can reject some nested host directories with literal underscores.
 
 ## Run programs and inspect files
 
-- Double-click a QDOS executable to run it with no parameters. You can also
-  right-click the file and choose **Run**. QL Files identifies executables
-  by QDOS file type 1.
-- Choose **Run with Parameters...** to enter up to 127 characters. Use Left
-  and Right to move through the field. Click **Run** or press Return to
-  start the program. An empty field is allowed. Leading and trailing spaces,
-  quotes, and letter case are passed through as entered.
+- By default, double-clicking a QDOS executable runs it with no parameters.
+  Right-click and choose **Run** to do this even if you assigned a different
+  double-click action. QL Files identifies executables by QDOS file type 1.
+- Choose **Run with Parameters...** and check the program path beside **File**.
+  Start typing in **Args**. The field scrolls and accepts up to 127 characters.
+  Click in the field or use Left and Right to move the caret. Click **[Run]**
+  or press Return to start the program. Leave **Args** blank to run without
+  parameters. Spaces, quotes and letter case are passed through as entered.
+  **[Cancel]**, **[X]** and Escape close the dialog without launching.
 - Programs run as separate jobs with no inherited channels. You can continue
   browsing or close QL Files while a launched program runs.
-- Right-click a single file and choose **Properties** to see its full path,
-  size in bytes, QDOS type, default action, available timestamps, and
-  dataspace for executables. Double-clicking other files opens their menu.
+- Right-click a single file and choose **Properties** to see its name, full
+  path, size in bytes, QDOS type, available timestamps and executable
+  dataspace. **Viewer** and **Editor** show the associated programs.
+  **Double-click** shows the action for this file. Close this read-only
+  dialog with **[Done]**, **[X]**, Return or Escape.
+
+## Open files in a viewer or editor
+
+To edit `_txt` files with QLvi, click **[Apps]** in the title bar. If you
+already have rules, click **[New]**. Enter `_txt` in **Match**, replacing
+the suggested `*` if present. Enter the full path to your copy of QLvi
+in **Editor**, for example `win1_qlvi`. Leave **Args** blank, click
+**Edit** in the **Double-click** row and press Return. Double-click a file
+such as `notes_txt` to open it.
+
+You can configure a separate **Viewer** and **Editor** for each rule.
+These examples assume you installed the programs on WIN1. All are optional.
+
+| Program | Example path | Args | Result |
+| --- | --- | --- | --- |
+| QLvi | `win1_qlvi` | Leave blank | Edit the selected file |
+| QED | `win1_qed` | Leave blank | Edit the selected file |
+| QLcat | `win1_qlcat` | `-n "%f"` | Show numbered lines in SuperBASIC channel #1 |
+
+Use Ctrl+C to switch to SuperBASIC to see QLcat output if needed.
+Each program must be a QDOS executable. Resident SuperBASIC commands
+cannot be entered as program paths.
+
+Blank **Args** passes the full filename. To add options, put `%f` where
+the full filename belongs and include any quotes the program needs.
+Use `%%` for a literal percent sign. The template can contain up to 63
+bytes. If the expanded arguments exceed 127 bytes, the launch is canceled.
+
+### Choose which files a rule applies to
+
+The hint at the bottom of **[Apps]** shows examples. Enter one pattern per
+rule in **Match**. QL Files checks up to 16 rules in this order, ignoring
+letter case.
+
+| Match | Applies to |
+| --- | --- |
+| `=fname` | An exact filename in any directory. Replace `fname` with the name you want, for example `=notes`. |
+| `_txt` or `.txt` | Names ending in the specified suffix. The longest match wins. Use separate rules for the two endings. |
+| `#0` | Files of QDOS type 0. Use a decimal type from 0 to 254. |
+| `*` | Fallback for other files |
+
+Leave a viewer or editor blank to use that program and its arguments
+from the `*` rule. The **Double-click** row chooses what happens when you
+double-click a matching file. **Auto** runs executables and shows the menu for other
+files. **Menu** always asks. **View** or **Edit** opens the corresponding
+program. Only a filename, suffix or type rule can override **Run** for
+an executable.
+
+Use **[<]** and **[>]** in the **File associations** title bar to find a
+rule. Each program shares an outline with its **Args** field. Click a field
+or use Tab, Up or Down to move between fields. Click **[OK]** or press
+Return to save. **[Cancel]**, the dialog's **[X]** and Escape discard edits.
+Click **[Remove]** twice to delete a saved rule. If another window changed
+the same rule, reopen **[Apps]** to review the current settings.
+
+### Open a file with a different program
+
+Right-click one file to choose **View** or **Edit** when configured.
+**Open** performs the default action. Double-clicking a file with no
+default action shows its menu.
+
+Choose **Open With...** and start typing the program path. The caret starts
+in **Program**. Press Tab to move to **Args**, or leave it blank to pass the
+full path shown beside **File**. Click **[Next]** to cycle through saved
+programs and their arguments. **[Clear]** empties both fields and returns
+the caret to **Program**.
+
+Under **Use for**, check the name or suffix and choose how to use the program.
+
+- **Once** opens the file without changing your rules. This is the default.
+- **View** saves the program as the viewer and makes View the double-click action.
+- **Edit** saves the program as the editor and makes Edit the double-click action.
+
+Press Return or click **[Open]**. QL Files saves a new default only after
+the program starts. **[Cancel]**, **[X]** and Escape close the dialog
+without launching or saving.
+
+### Edit associations in JSON
+
+You can also edit `config_json` in a text editor. For an installation at
+`win1_qlfiles`, the file is `win1_qlfilescfg_config_json`. Back it up first
+and close QL Files windows sharing that file while you edit. A syntax error
+can cause QL Files to load defaults and a later settings change can overwrite
+the file.
+
+Here is a minimal example. In an existing file, add or update just the
+`associations` array inside the outer braces. Keep the other settings and
+separate fields with commas.
+
+```json
+{
+  "associations": [
+    {"match": "*", "viewer": "win1_qlcat", "viewArgs": "-n \"%f\"", "default": "Auto"},
+    {"match": "_txt", "editor": "win1_qed", "default": "Edit"},
+    {"match": "_asm", "editor": "win1_qlvi", "default": "Edit"}
+  ]
+}
+```
+
+Use the field names exactly as shown. The optional editor argument field
+is `editArgs`. Omit unused fields instead of typing empty strings. Each
+`match` must be unique. Use plain ASCII and preserve any existing
+`\u00XX` escapes for QL characters. Save the file, reopen QL Files and
+check **[Apps]** before changing other settings.
 
 ## Copy and move files and folders
 
@@ -248,8 +359,8 @@ the source is kept. A file and a folder sharing a name cannot replace each other
 
 ## Error messages
 
-Paste, Delete, Rename, New Folder, Run, and Properties show errors in a
-dialog. Navigation, device refresh, and settings errors appear in the status
+Paste, Delete, Rename, New Folder, program launches and Properties show errors
+in a dialog. Navigation, device refresh and settings errors appear in the status
 bar. The app displays these messages for common QDOS errors and shows the
 code for other errors.
 

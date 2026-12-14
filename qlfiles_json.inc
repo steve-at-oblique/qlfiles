@@ -25,10 +25,10 @@ json_decode:
         moveq   #0,d6                           ; top-level member presence
         bsr     json_read_object
         cmpi.b  #'}',d0
-        beq.s   .finish
+        beq     .finish
 .member:
         lea     json_fields(pc),a2
-        moveq   #7,d5
+        moveq   #8,d5
         bsr     json_key
         bset    d0,d6
         bne     json_bad
@@ -53,12 +53,17 @@ json_decode:
         bsr     json_favorites
         bra.s   .next
 .hidden:
+        cmpi.w  #7,d4
+        bne.s   .devices
+        bsr     json_associations
+        bra.s   .next
+.devices:
         bsr     json_hidden
 .next:
         moveq   #'}',d1
         bsr     json_separator
         cmpi.b  #',',d0
-        beq.s   .member
+        beq     .member
 .finish:
         bsr     json_space
         cmpa.l  a4,a0
@@ -409,6 +414,7 @@ json_hex_digit:
 json_fields:
         dc.w    .width-json_keys,.height-json_keys,.x-json_keys,.y-json_keys
         dc.w    .sidebar-json_keys,.favorites-json_keys,.hidden-json_keys
+        dc.w    .associations-json_keys
 .width: dc.b    'width',0
 .height: dc.b   'height',0
 .x:     dc.b    'x',0
@@ -416,6 +422,7 @@ json_fields:
 .sidebar: dc.b  'sidebarWidth',0
 .favorites: dc.b 'favorites',0
 .hidden: dc.b   'hiddenDevices',0
+.associations: dc.b 'associations',0
         even
 json_fav_fields:
         dc.w    .name-json_keys,.path-json_keys
@@ -511,6 +518,10 @@ json_encode:
         move.b  #' ',(a0)+
         bra.s   .hidden
 .finish:
+        tst.w   RULE_COUNT(a6)
+        beq.s   .end
+        bsr     json_write_associations
+.end:
         lea     json_end(pc),a2
         bsr.s   json_literal
         movem.l (sp)+,d4-d6/a2-a3
@@ -587,4 +598,166 @@ json_hidden_start:
         dc.b    '],',10,'  "hiddenDevices": [',0
 json_end:
         dc.b    ']',10,'}',10,0
+        even
+
+;------------------------------------------------------------------------------
+; json_associations
+; Input: A0 array cursor, A4 end, A5 decoder frame, A6 state. Output: decoded
+; rules and advanced A0. Modifies D0-D5, D7, A0-A3 and CCR. Optional fields
+; are omitted when empty. Reject duplicate keys before publishing each rule.
+;------------------------------------------------------------------------------
+json_associations:
+        bsr     json_read_array
+        cmpi.b  #']',d0
+        beq     .done
+.entry:
+        move.w  RULE_COUNT(a6),d0
+        cmpi.w  #RULE_MAX,d0
+        bhs     json_bad
+        move.l  a0,-(sp)
+        bsr     association_at
+        bsr     association_clear
+        movea.l a0,a3
+        movea.l (sp)+,a0
+        moveq   #0,d7
+        moveq   #'{',d0
+        bsr     json_mark
+.field:
+        lea     json_rule_fields(pc),a2
+        moveq   #6,d5
+        bsr     json_key
+        bset    d0,d7
+        bne     json_bad
+        cmpi.w  #5,d0
+        beq.s   .action
+        bsr     association_field
+        bsr     json_string
+        ; These strings can be displayed directly in the editable fields.
+        move.w  (a2)+,d1
+.check:
+        move.b  (a2)+,d0
+        cmpi.b  #' ',d0
+        blo     json_bad
+        cmpi.b  #127,d0
+        beq     json_bad
+        subq.w  #1,d1
+        bne.s   .check
+        bra.s   .next
+.action:
+        lea     TEXT_BUFFER(a6),a2
+        moveq   #4,d4
+        bsr     json_string
+        move.l  a0,-(sp)
+        moveq   #0,d4
+.try:
+        move.w  d4,d0
+        bsr     association_action_name
+        lea     TEXT_BUFFER(a6),a0
+        bsr     counted_name_equal
+        tst.l   d0
+        beq.s   .found
+        addq.w  #1,d4
+        cmpi.w  #FILE_ASK,d4
+        bls.s   .try
+        bra     json_bad
+.found:
+        move.w  d4,RULE_ACTION(a3)
+        movea.l (sp)+,a0
+.next:
+        moveq   #'}',d1
+        bsr     json_separator
+        cmpi.b  #',',d0
+        beq     .field
+        move.l  a0,-(sp)
+        movea.l a3,a0
+        bsr     association_validate
+        tst.l   d0
+        bne     json_bad
+        movea.l a3,a0
+        bsr     association_find
+        cmp.w   RULE_COUNT(a6),d0
+        bne     json_bad
+        addq.w  #1,RULE_COUNT(a6)
+        movea.l (sp)+,a0
+        moveq   #']',d1
+        bsr     json_separator
+        cmpi.b  #',',d0
+        beq     .entry
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; json_write_associations
+; Input: A0 output cursor after hidden items, A6 preferences with rules.
+; Output: A0 after the final object. Modifies D0-D6, A0-A3 and CCR. json_end
+; closes the array. Field order matches the application editor.
+;------------------------------------------------------------------------------
+json_write_associations:
+        lea     .start(pc),a2
+        bsr     json_literal
+        lea     RULES(a6),a3
+        move.w  RULE_COUNT(a6),d6
+.entry:
+        lea     .object(pc),a2
+        bsr     json_literal
+        moveq   #0,d5
+.field:
+        move.w  d5,d0
+        bsr     association_field
+        tst.w   (a2)
+        beq.s   .next
+        tst.w   d5
+        beq.s   .write
+        move.b  #',',(a0)+
+        move.b  #' ',(a0)+
+.write:
+        bsr.s   .pair
+.next:
+        addq.w  #1,d5
+        cmpi.w  #5,d5
+        blo.s   .field
+        move.b  #',',(a0)+
+        move.b  #' ',(a0)+
+        move.w  RULE_ACTION(a3),d0
+        bsr     association_action_name
+        movea.l a1,a2
+        bsr.s   .pair
+        move.b  #'}',(a0)+
+        subq.w  #1,d6
+        beq.s   .done
+        move.b  #',',(a0)+
+        adda.w  #RULE_SIZE,a3
+        bra.s   .entry
+.done:
+        move.b  #10,(a0)+
+        move.b  #' ',(a0)+
+        move.b  #' ',(a0)+
+        rts
+; D5.W key index, A2 string. Emit one key/value pair at A0.
+.pair:
+        move.l  a2,-(sp)
+        move.w  d5,d0
+        add.w   d0,d0
+        lea     json_rule_fields(pc),a1
+        lea     json_keys(pc),a2
+        adda.w  (a1,d0.w),a2
+        move.b  #'"',(a0)+
+        bsr     json_literal
+        move.b  #'"',(a0)+
+        move.b  #':',(a0)+
+        move.b  #' ',(a0)+
+        movea.l (sp)+,a2
+        bra     json_encode_string
+.start: dc.b    '],',10,'  "associations": [',0
+.object: dc.b   10,'    {',0
+        even
+json_rule_fields:
+        dc.w    .key-json_keys,.viewer-json_keys,.vargs-json_keys
+        dc.w    .editor-json_keys,.eargs-json_keys,.action-json_keys
+.key:   dc.b    'match',0
+.viewer: dc.b   'viewer',0
+.vargs: dc.b    'viewArgs',0
+.editor: dc.b   'editor',0
+.eargs: dc.b    'editArgs',0
+.action: dc.b   'default',0
         even

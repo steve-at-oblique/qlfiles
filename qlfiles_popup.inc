@@ -34,17 +34,28 @@ POP_RUN_PARAMS  equ     20
 POP_PROPERTIES  equ     21
 POP_RUN_ERROR   equ     22
 POP_PROPERTIES_ERROR equ 23
+POP_APPS        equ     24
+POP_OPEN_WITH   equ     25
 
 MENU_COLS       equ     25
 DIALOG_COLS     equ     44
-LOCATION_DIALOG_COLS equ PATH_MAX+5
+FILE_ERROR_COLS equ     PATH_MAX+5
 DIALOG_ROWS     equ     6
 DIALOG_BUTTONS  equ     4
 EDIT_ROW        equ     2
 EDIT_COLS       equ     NAME_MAX+1               ; one extra cell for the end caret
-PARAM_EDIT_COLS equ     LOCATION_DIALOG_COLS-4
-PROPERTIES_ROWS equ     11
-PROPERTIES_BUTTON equ   9
+FORM_COLS       equ     MIN_COLS
+PATH_ROWS       equ     8
+PARAM_ROW       equ     EDIT_ROW+2              ; program path precedes the field
+PARAM_ROWS      equ     PATH_ROWS+2
+SINGLE_INSET    equ     FORM_COLS-4-(PATH_MAX+1)
+APPS_INSET      equ     8                       ; field starts after label
+APPS_EDIT_COLS  equ     FORM_COLS-APPS_INSET-4
+FORM_ROWS       equ     MIN_ROWS
+WITH_FIELD_STEP equ     2
+WITH_PROGRAM_ROW equ    4
+WITH_ARGS_ROW   equ     WITH_PROGRAM_ROW+WITH_FIELD_STEP
+WITH_EDIT_COLS  equ     APPS_EDIT_COLS-10       ; right controls and two-column gap
 FILE_MENU_FIRST equ     4                       ; follows Rename, Delete, Cut and Copy
 BUTTON_LEFT     equ     2
 BUTTON_RIGHT    equ     24
@@ -68,14 +79,13 @@ popup_menu:
         moveq   #0,d3
         bsr     selection_click
 .selected:
-        moveq   #POP_MENU_ONE,d2
         cmpi.l  #1,SELECT_COUNT(a6)
         bne.s   .many
-        cmpi.b  #TYPE_EXEC,ROW_TYPE(a2)
-        seq     FILE_MENU_EXEC(a6)
-        cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
-        bne.s   popup_position_menu
         moveq   #POP_MENU_DIRECTORY,d2
+        cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
+        beq.s   popup_position_menu
+        bsr     file_menu_prepare
+        moveq   #POP_MENU_ONE,d2
         bra.s   popup_position_menu
 .many:
         moveq   #POP_MENU_MANY,d2
@@ -125,10 +135,7 @@ popup_menu_rows:
         move.b  (a0,d0.w),d0
         cmpi.b  #POP_MENU_ONE,POPUP_KIND(a6)
         bne.s   .paste_row
-        addq.w  #1,d0                          ; Properties
-        tst.b   FILE_MENU_EXEC(a6)
-        beq.s   .done
-        addq.w  #2,d0                          ; Run and Run with Parameters
+        add.b   FILE_MENU_COUNT(a6),d0
         rts
 .paste_row:
         tst.b   CLIP_PASTE_ROW(a6)
@@ -175,16 +182,33 @@ popup_dialog:
 ; Modifies the output register and CCR. The location holds a full QL path.
 ;------------------------------------------------------------------------------
 popup_dialog_rows:
-        moveq   #DIALOG_ROWS,d0
+        moveq   #FORM_ROWS,d0
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        bhs.s   .done
         cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
-        bne.s   .done
-        moveq   #PROPERTIES_ROWS,d0
+        beq.s   .done
+        moveq   #PARAM_ROWS,d0
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #PATH_ROWS,d0
+        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #DIALOG_ROWS,d0
 .done:
         rts
 
 popup_dialog_width:
-        moveq   #LOCATION_DIALOG_COLS,d3
+        moveq   #FORM_COLS,d3
+        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
+        beq.s   .done
+        cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
+        beq.s   .done
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        bhs.s   .done
         cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #FILE_ERROR_COLS,d3
+        cmpi.b  #POP_RUN_ERROR,POPUP_KIND(a6)
         bhs.s   .done
         cmpi.b  #POP_TRANSFER_COLLISION,POPUP_KIND(a6)
         blo.s   .standard
@@ -192,19 +216,21 @@ popup_dialog_width:
         rts
 .standard:
         moveq   #DIALOG_COLS,d3
-        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        bne.s   .done
-        moveq   #LOCATION_DIALOG_COLS,d3
 .done:
         rts
 popup_edit_width:
-        moveq   #PARAM_EDIT_COLS,d0
+        moveq   #WITH_EDIT_COLS,d0
+        cmpi.b  #POP_OPEN_WITH,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #APPS_EDIT_COLS,d0
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        bhs.s   .done
+        moveq   #PATH_MAX+1,d0
         cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
         beq.s   .done
-        moveq   #EDIT_COLS,d0
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        bne.s   .done
-        moveq   #PATH_MAX+1,d0
+        beq.s   .done
+        moveq   #EDIT_COLS,d0
 .done:
         rts
 
@@ -233,6 +259,8 @@ popup_event:
         movem.l d4-d7/a2,-(sp)
         moveq   #0,d7
         move.b  POPUP_KIND(a6),d7
+        cmpi.w  #POP_APPS,d7
+        bhs     .apps
         cmpi.w  #POP_RUN_PARAMS,d7
         bhs.s   .file_dialog
         cmpi.w  #POP_TRANSFER_COLLISION,d7
@@ -258,8 +286,6 @@ popup_event:
         subi.w  #BUTTON_RIGHT-BUTTON_LEFT,d4
         cmpi.w  #BUTTON_WIDTH,d4
         bhs     .done
-        cmpi.w  #POP_RUN_PARAMS,d7
-        beq     .dismiss
         cmpi.w  #POP_RENAME_ERROR,d7
         blo     .dismiss
         bra     .done
@@ -270,14 +296,15 @@ popup_event:
         beq     .name_key
         cmpi.w  #POP_PROPERTIES,d7
         bne.s   .dialog_click
+        cmpi.b  #KEY_ENTER,d6
+        beq     .dismiss
+        cmpi.b  #KEY_DO,d6
+        beq     .name_enter
         cmpi.b  #KEY_HIT,d6
         bne     .done
         bsr     popup_cell
-        cmpi.w  #PROPERTIES_BUTTON,d5
-        bne     .done
-        subi.w  #BUTTON_LEFT,d4
-        cmpi.w  #BUTTON_WIDTH,d4
-        blo     .dismiss
+        bsr     dialog_button
+        bne     .dismiss
         bra     .done
 .menu:
         cmpi.b  #KEY_HIT,d6
@@ -433,8 +460,23 @@ popup_event:
         bra.s   .edit_key
 .name_click:
         bsr     popup_cell
+        cmpi.w  #POP_RUN_PARAMS,d7
+        beq.s   .single
+        cmpi.w  #POP_LOCATION,d7
+        bne.s   .name_field
+.single:
+        bsr     dialog_button
+        bmi     .dismiss
+        bne     .primary
+        bsr     dialog_edit_row
+        cmp.w   d0,d5
+        bne     .done
+        subq.w  #SINGLE_INSET,d4
+        bra.s   .caret
+.name_field:
         cmpi.w  #EDIT_ROW,d5
         bne     .dialog_cell
+.caret:
         subq.w  #BUTTON_LEFT,d4
         bsr     popup_edit_width
         cmp.w   d0,d4
@@ -535,6 +577,9 @@ popup_event:
         bra.s   .done
 .transfer_dialog:
         bsr     transfer_dialog_event
+        bra.s   .done
+.apps:
+        bsr     apps_event
         bra.s   .done
 
 ;------------------------------------------------------------------------------
@@ -750,6 +795,13 @@ popup_draw:
         move.w  d0,d5
         bsr     popup_dialog_width
         bsr     popup_background
+        cmpi.w  #POP_LOCATION,d7
+        bne.s   .other
+        bsr     dialog_path
+        bra     .done
+.other:
+        cmpi.w  #POP_APPS,d7
+        bhs     .apps
         cmpi.w  #POP_RUN_PARAMS,d7
         bhs     .draw_file
         cmpi.w  #POP_TRANSFER_COLLISION,d7
@@ -765,9 +817,6 @@ popup_draw:
         beq.s   .name
         lea     folder_label(pc),a1
         cmpi.w  #POP_NEW_FOLDER,d7
-        beq.s   .name
-        lea     location_label(pc),a1
-        cmpi.w  #POP_LOCATION,d7
         beq.s   .name
         lea     favorite_rename_label(pc),a1
         cmpi.w  #POP_FAVORITE_NAME,d7
@@ -883,16 +932,12 @@ popup_draw:
 .draw_file:
         cmpi.w  #POP_PROPERTIES,d7
         beq.s   .properties
-        addq.w  #1,d4
         cmpi.w  #POP_RUN_PARAMS,d7
         bne.s   .file_error
-        lea     params_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        bsr     popup_draw_edit
-        lea     run_button(pc),a1
-        bra     .buttons
+        bsr     dialog_parameters
+        bra     .done
 .file_error:
+        addq.w  #1,d4
         lea     run_error_label(pc),a1
         cmpi.w  #POP_RUN_ERROR,d7
         beq.s   .error_path
@@ -905,34 +950,81 @@ popup_draw:
         bra     .code
 .properties:
         bsr     file_properties_draw
-        bra.s   .done
+        bra     .done
+.apps:
+        cmpi.w  #POP_OPEN_WITH,d7
+        beq.s   .with
+        bsr     apps_draw
+        bra     .done
+.with:
+        bsr     with_draw
+        bra     .done
 
 ;------------------------------------------------------------------------------
 ; popup_redraw_edit
-; Input: A6 state with only the active name field awaiting a redraw.
+; Input: A6 state with a field or dialog update pending.
 ; Output: D0.L first paint status. Modifies D0-D3, A0-A1 and CCR.
-; If PE locks the console, retry just the field. A full repaint, requested
-; when the dialog opens or closes, always takes precedence in app_main.
+; Retry the same area if PE locks the console. A full repaint always takes
+; precedence in app_main, including when replacing a menu with a dialog.
 ;------------------------------------------------------------------------------
 popup_redraw_edit:
-        movem.l d4/d6,-(sp)
+        movem.l d4-d6,-(sp)
         clr.l   DRAW_ERROR(a6)
+        move.b  DRAW_PENDING(a6),d5
         clr.b   DRAW_PENDING(a6)
+        btst    #DRAW_DIALOG_BIT,d5
+        beq.s   .field
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        beq.s   .dialog
+        bsr     with_update
+        bra.s   .status
+.dialog:
+        bsr     apps_update
+        bra.s   .status
+.field:
         move.w  POPUP_ROW(a6),d4
-        addq.w  #EDIT_ROW,d4
         move.w  POPUP_COL(a6),d6
+        cmpi.b  #POP_OPEN_WITH,POPUP_KIND(a6)
+        bne.s   .apps
+        addq.w  #WITH_PROGRAM_ROW,d4
+        cmpi.w  #APPS_FIRST_PATH,APPS_FIELD(a6)
+        beq.s   .inset
+        addq.w  #WITH_FIELD_STEP,d4
+        bra.s   .inset
+.apps:
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        blo.s   .standard
+        move.w  APPS_FIELD(a6),d0
+        bsr     apps_field_row
+.inset:
+        addq.w  #APPS_INSET,d6
+        bra.s   .draw
+.standard:
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        beq.s   .single
+        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
+        bne.s   .row
+.single:
+        bsr     dialog_edit_row
+        add.w   d0,d4
+        addq.w  #SINGLE_INSET,d6
+        bra.s   .draw
+.row:
+        addq.w  #EDIT_ROW,d4
+.draw:
         bsr.s   popup_draw_edit
+.status:
         move.l  DRAW_ERROR(a6),d0
         cmpi.l  #ERR_NC,d0
         bne.s   .done
-        bset    #DRAW_FIELD_BIT,DRAW_PENDING(a6)
+        move.b  d5,DRAW_PENDING(a6)
 .done:
-        movem.l (sp)+,d4/d6
+        movem.l (sp)+,d4-d6
         rts
 
 ;------------------------------------------------------------------------------
 ; popup_draw_edit
-; Input: D4.W field row, D6.W dialog column, A6 state. Output: black field
+; Input: D4.W field row, D6.W inset origin, A6 state. Output: input field
 ; with an inverse caret on the character at the insertion point, or a space
 ; at the end. Restores dialog text colours. Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
@@ -957,19 +1049,24 @@ popup_draw_edit:
         mulu    #CHAR_W,d0
         move.w  d0,d3
         moveq   #1,d5
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        bhs.s   .stripe
+        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
+        bne.s   .plain
+.stripe:
+        bsr     window_stripe
+        bra.s   .ink
+.plain:
         bsr     window_fill_region
-        move.l  (sp)+,d5
         moveq   #IOW_SSTR,d0
         moveq   #INK_BLACK,d1
         bsr     window_io
+.ink:
+        move.l  (sp)+,d5
         moveq   #INK_WHITE,d1
         bsr     window_ink
-        bsr.s   popup_edit_line
-        moveq   #IOW_SSTR,d0
-        moveq   #INK_GREEN,d1
-        bsr     window_io
-        moveq   #INK_BLACK,d1
-        bsr     window_ink
+        bsr     popup_edit_line
+        bsr     dialog_inverse
         lea     TEXT_BUFFER(a6),a1
         move.w  EDIT_CURSOR(a6),d0
         sub.w   EDIT_FIRST(a6),d0
@@ -995,6 +1092,8 @@ popup_draw_edit:
 popup_edit_line:
         lea     EDIT_NAME(a6),a0
         move.w  (a0)+,d0
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        bhs.s   .params
         cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
         beq.s   .params
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
@@ -1007,9 +1106,11 @@ popup_edit_line:
         move.w  EDIT_FIRST(a6),d1
         adda.w  d1,a0
         sub.w   d1,d0
-        cmpi.w  #PARAM_EDIT_COLS,d0
+        move.w  d0,d1
+        bsr     popup_edit_width
+        cmp.w   d1,d0
         bls.s   .visible
-        moveq   #PARAM_EDIT_COLS,d0
+        move.w  d1,d0
 .visible:
         lea     TEXT_BUFFER(a6),a1
         bsr     bytes_copy
@@ -1032,6 +1133,13 @@ popup_background:
         mulu    #CHAR_W,d2
         moveq   #INK_GREEN,d1
         bsr     window_fill_region
+
+;------------------------------------------------------------------------------
+; dialog_inverse
+; Input: A6 console state. Output: black text on a green strip.
+; Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+dialog_inverse:
         moveq   #IOW_SSTR,d0
         moveq   #INK_GREEN,d1
         bsr     window_io

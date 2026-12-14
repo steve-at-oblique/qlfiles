@@ -82,6 +82,7 @@ TRANSFER_PROTECTED equ  $80000005
 TRANSFER_HEADER equ     $80000006
 TRANSFER_PATH_LIMIT equ $80000007
 FILE_NOT_EXEC   equ     $80000008
+RULE_CHANGED    equ     $80000009
 TRANSFER_SKIPPED equ    1
 TRANSFER_CANCEL equ     2
 
@@ -140,6 +141,17 @@ TYPE_EXEC       equ     1
 TYPE_DIR        equ     $ff
 DIR_BUFFER_SIZE equ     8*HDR_SIZE
 
+; The first four values also index the association default choices.
+FILE_AUTO       equ     0
+FILE_VIEW       equ     1
+FILE_EDIT       equ     2
+FILE_ASK        equ     3
+FILE_RUN        equ     4
+FILE_PARAMS     equ     5
+FILE_INFO       equ     6
+FILE_OPEN       equ     7
+FILE_WITH       equ     8
+
 ; Growable arrays. Each descriptor owns its allocation if VEC_DATA is nonzero.
 ; Capacity and count are unsigned words. Counts are widened before addition.
 VEC_DATA        equ     0                       ; long pointer
@@ -187,7 +199,7 @@ DATE_WIDTH      equ     10                      ; YYYY-MM-DD
 TIMESTAMP_WIDTH equ     DATE_WIDTH+9            ; YYYY-MM-DD HH:MM:SS
 CLOSE_WIDTH     equ     3
 MIN_COLS        equ     54
-MIN_ROWS        equ     11
+MIN_ROWS        equ     14                      ; fits the Open With dialog
 DEFAULT_WIN_W   equ     640
 DEFAULT_WIN_H   equ     480
 DEFAULT_SIDE_W  equ     140
@@ -209,13 +221,14 @@ SORT_NAME       equ     0
 SORT_SIZE       equ     1
 SORT_DATE       equ     2
 DRAW_FIELD_BIT  equ     0                       ; edit field only, unless full paint is pending
+DRAW_DIALOG_BIT equ     1                       ; dialog changes supersede a field edit
 
 ; Zero-initialized job-local state addressed through A6. No retained system
 ; pointers. Paths are counted strings. Parent entries are byte lengths into
 ; the current full path. A6 remains the state base across application calls.
 WIN_CHANNEL     equ     0                       ; long console channel ID
 WIN_OPEN        equ     WIN_CHANNEL+4           ; byte channel ownership flag
-DRAW_PENDING    equ     WIN_OPEN+1              ; byte: 0 idle, negative full, bit 0 edit field
+DRAW_PENDING    equ     WIN_OPEN+1              ; byte: idle, field, dialog, or negative full
 DRAW_ERROR      equ     DRAW_PENDING+1          ; long first repaint error
 WIN_LIMITS      equ     DRAW_ERROR+4            ; RECT_SIZE
 WIN_RECT        equ     WIN_LIMITS+RECT_SIZE    ; RECT_SIZE
@@ -350,7 +363,35 @@ FILE_SIZE_CHARS equ     TRANSFER_STOP+2        ; word formatted maximum for curr
 SELECT_NAME     equ     FILE_SIZE_CHARS+2      ; counted display name when one row is selected
 TRANSFER_LIMIT_PATH equ SELECT_NAME+2+NAME_MAX ; PATH_SIZE, first blocked child per item
 TRANSFER_LIMIT_REPORTS equ TRANSFER_LIMIT_PATH+PATH_SIZE ; LIST_SIZE, owned report details
-FILE_MENU_EXEC  equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE ; byte: executable actions visible
-APP_STATE       equ     FILE_MENU_EXEC+2
+FILE_MENU_COUNT equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE
+FILE_MENU_ITEMS equ     FILE_MENU_COUNT+1       ; up to seven single-file commands
+FILE_DEFAULT    equ     FILE_MENU_ITEMS+7
+FILE_VIEWER     equ     FILE_DEFAULT+2          ; resolved path/template pair or zero
+FILE_EDITOR     equ     FILE_VIEWER+4
+FILE_MATCH      equ     FILE_EDITOR+4           ; winning name rule or zero
+
+; Association records contain five counted strings and a validated action.
+; Match keys are suffixes, =leaf, #type or *. Program and template stay paired.
+RULE_MAX        equ     16
+MATCH_MAX       equ     NAME_MAX+1
+TEMPLATE_MAX    equ     63
+APP_TEMPLATE    equ     PATH_SIZE
+PROGRAM_SIZE    equ     APP_TEMPLATE+TEMPLATE_MAX+3
+RULE_VIEWER     equ     MATCH_MAX+3
+RULE_EDITOR     equ     RULE_VIEWER+PROGRAM_SIZE
+RULE_ACTION     equ     RULE_EDITOR+PROGRAM_SIZE
+RULE_TYPE       equ     RULE_ACTION+2           ; parsed #type, -1 for other keys
+RULE_SIZE       equ     RULE_TYPE+2
+RULE_COUNT      equ     FILE_MATCH+4
+RULES           equ     RULE_COUNT+2
+RULE_EXPECT     equ     RULES+RULE_MAX*RULE_SIZE ; snapshot for concurrent edits
+RULE_DRAFT      equ     RULE_EXPECT+RULE_SIZE
+OPEN_PROGRAM    equ     RULE_DRAFT+RULE_SIZE    ; temporary Open With choice
+APPS_INDEX      equ     OPEN_PROGRAM+PROGRAM_SIZE
+APPS_FIELD      equ     APPS_INDEX+2            ; word active form row
+APPS_MESSAGE    equ     APPS_FIELD+2            ; pointer to counted help or error
+APPS_DIRTY      equ     APPS_MESSAGE+4
+APPS_REMOVING   equ     APPS_DIRTY+1
+APP_STATE       equ     APPS_REMOVING+1
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

@@ -18,7 +18,7 @@ HOME_CALL_STR   equ     $c1000000              ; HOME Thing caller-supplied stri
 ;------------------------------------------------------------------------------
 ; file_activate
 ; Input: A2 clicked row, D4.L index plus one, D5.W screen row, A6 state.
-; Output: enters a folder, runs a type 1 file, or opens the file action menu.
+; Output: enters a folder, invokes the default action or opens the menu.
 ; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 file_activate:
@@ -26,36 +26,91 @@ file_activate:
         beq     app_enter
         tst.b   LIST_STALE(a6)
         bne.s   .done
-        cmpi.b  #TYPE_EXEC,ROW_TYPE(a2)
-        bne     popup_menu
+        move.b  ROW_TYPE(a2),d0
+        bsr     association_resolve
+        cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
+        beq     popup_menu
         bsr     action_row_path
-        bra.s   file_run_empty
+        bra     file_default_action
 .done:
         rts
 
 ;------------------------------------------------------------------------------
-; file_menu_action
-; Input: D5.W selected action row, A6 state with one selected file. Output:
-; properties, launch, or parameter prompt. Modifies D0-D3, D4, A0-A2 and CCR.
+; file_menu_prepare
+; Input: A2 single selected file, A6 state. Output: available commands in
+; display order. Drawing and clicking share this list. Modifies D0-D3,
+; A0-A1 and CCR. Seven actions plus four management rows fit MIN_ROWS.
+;------------------------------------------------------------------------------
+file_menu_prepare:
+        move.b  ROW_TYPE(a2),d0
+        bsr     association_resolve
+        lea     FILE_MENU_ITEMS(a6),a0
+        cmpi.b  #TYPE_EXEC,ROW_TYPE(a2)
+        bne.s   .properties
+        move.b  #FILE_RUN,(a0)+
+        move.b  #FILE_PARAMS,(a0)+
+.properties:
+        move.b  #FILE_INFO,(a0)+
+        cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
+        beq.s   .with
+        move.b  #FILE_OPEN,(a0)+
+.with:
+        move.b  #FILE_WITH,(a0)+
+        tst.l   FILE_VIEWER(a6)
+        beq.s   .editor
+        move.b  #FILE_VIEW,(a0)+
+.editor:
+        tst.l   FILE_EDITOR(a6)
+        beq.s   .done
+        move.b  #FILE_EDIT,(a0)+
+.done:
+        lea     FILE_MENU_ITEMS(a6),a1
+        suba.l  a1,a0
+        move.l  a0,d0
+        move.b  d0,FILE_MENU_COUNT(a6)
+        rts
+
+;------------------------------------------------------------------------------
+; file_menu_action / file_default_action / file_dispatch
+; Input: D5.W menu row (Menu), A6 resolved selection and ACTION_PATH
+; (Default) or D0.B resolved command (Dispatch). Menu also builds the
+; physical path. Modifies D0-D3, A0-A1 and CCR, plus D4/A2 for Menu.
 ;------------------------------------------------------------------------------
 file_menu_action:
         bsr     selection_selected_row
         bsr     action_row_path
-        tst.b   FILE_MENU_EXEC(a6)
+        lea     FILE_MENU_ITEMS-FILE_MENU_FIRST(a6),a0
+        move.b  (a0,d5.w),d0
+        cmpi.b  #FILE_INFO,d0
         beq     file_properties
-        cmpi.w  #FILE_MENU_FIRST,d5
-        beq.s   file_run_empty
-        cmpi.w  #FILE_MENU_FIRST+1,d5
-        bne     file_properties
+        cmpi.b  #FILE_WITH,d0
+        beq     apps_open_with
+        cmpi.b  #FILE_PARAMS,d0
+        bne.s   .dispatch
         clr.w   EDIT_NAME(a6)
         clr.w   EDIT_CURSOR(a6)
         move.w  #PARAM_MAX,EDIT_LIMIT(a6)
         moveq   #POP_RUN_PARAMS,d0
         bra     popup_dialog
+.dispatch:
+        cmpi.b  #FILE_OPEN,d0
+        bne.s   file_dispatch
+file_default_action:
+        move.b  FILE_DEFAULT(a6),d0
+file_dispatch:
+        cmpi.b  #FILE_RUN,d0
+        beq.s   file_run_empty
+        movea.l FILE_VIEWER(a6),a0
+        cmpi.b  #FILE_VIEW,d0
+        beq.s   .launch
+        movea.l FILE_EDITOR(a6),a0
+.launch:
+        bsr     association_launch
+        bra.s   file_launch_result
 
 ;------------------------------------------------------------------------------
-; file_run_empty / file_run_params
-; Input: A6 ACTION_PATH and, for Params, EDIT_NAME as a counted command.
+; file_run_empty / file_run_params / file_run
+; Input: A6 ACTION_PATH. Params takes EDIT_NAME, Run takes A1 counted command.
 ; Output: starts an independent job or shows the launch error. Closes the
 ; prompt and schedules repaint. Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
@@ -69,6 +124,13 @@ file_run:
         st      DRAW_PENDING(a6)
         lea     ACTION_PATH(a6),a0
         bsr.s   file_launch
+
+;------------------------------------------------------------------------------
+; file_launch_result
+; Input: D0.L status, A6 ACTION_PATH. Output: launch failure dialog on
+; error. Modifies D0, D3 and CCR. Successful actions leave selection intact.
+;------------------------------------------------------------------------------
+file_launch_result:
         tst.l   d0
         beq.s   .done
         move.l  d0,ACTION_ERROR(a6)
@@ -268,80 +330,185 @@ file_properties:
         bhs.s   .show
         clr.l   DIR_BUFFER+HDR_DATE(a6)
 .show:
+        move.b  DIR_BUFFER+HDR_TYPE(a6),d0
+        bsr     association_resolve
         moveq   #POP_PROPERTIES,d0
         bra     popup_dialog
 
 ;------------------------------------------------------------------------------
-; file_menu_draw / file_properties_draw
+; file_menu_draw
 ; Input: D4.W screen row, D6.W popup column, A6 state. Menu starts at the
-; last management action. Properties starts at the top of the dialog.
-; Output: draws the file actions or loaded metadata. Modifies D0-D4, A0-A2
-; and CCR.
+; last management action. Output: draws the file actions. Modifies D0-D5,
+; A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 file_menu_draw:
-        tst.b   FILE_MENU_EXEC(a6)
-        beq.s   .properties
-        addq.w  #1,d4
-        lea     run_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     run_params_label(pc),a1
-        bsr     popup_line
-.properties:
-        addq.w  #1,d4
-        lea     properties_label(pc),a1
-        bra     popup_line
-
-file_properties_draw:
-        lea     DIR_BUFFER(a6),a2
-        addq.w  #1,d4
-        lea     properties_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     SELECT_NAME(a6),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        bsr     file_path_line
-        addq.w  #1,d4
-        lea     property_size(pc),a0
-        bsr     file_property_prefix
-        move.l  HDR_LENGTH(a2),d0
-        bsr     format_uint
-        bsr     popup_buffer
-        addq.w  #1,d4
-        lea     property_type(pc),a0
-        bsr     file_property_prefix
+        moveq   #0,d5
+.next:
+        lea     FILE_MENU_ITEMS(a6),a0
         moveq   #0,d0
-        move.b  HDR_TYPE(a2),d0
-        bsr     format_uint
-        lea     property_no_default(pc),a0
-        cmpi.b  #TYPE_EXEC,HDR_TYPE(a2)
-        bne.s   .default
-        lea     property_run_default(pc),a0
-.default:
-        move.w  (a0)+,d0
-        bsr     bytes_copy
-        bsr     popup_buffer
+        move.b  (a0,d5.w),d0
+        bsr     association_action_name
         addq.w  #1,d4
+        bsr     popup_line
+        addq.w  #1,d5
+        cmp.b   FILE_MENU_COUNT(a6),d5
+        blo.s   .next
+        rts
+
+PROPERTY_PATH_COL equ   FORM_COLS-BUTTON_LEFT-PATH_MAX
+PROPERTY_INFO_COL equ   11                      ; leaves room for Modified
+PROPERTY_RIGHT  equ     31                      ; after the complete timestamp
+PROPERTY_NUMBER equ     FORM_COLS-BUTTON_LEFT-10 ; full unsigned QDOS long
+
+;------------------------------------------------------------------------------
+; file_properties_draw
+; Input: D4.W top row, D5.W height, D6.W origin, A6 selected file and
+; snapshot. Output: read-only metadata with full paths and double-click
+; action. Modifies D0-D5, A0-A2 and CCR. All values use the same header.
+;------------------------------------------------------------------------------
+file_properties_draw:
+        lea     properties_label(pc),a1
+        lea     .done(pc),a2
+        bsr     dialog_frame
+        lea     DIR_BUFFER(a6),a2
+        moveq   #INK_GREEN,d1
+        bsr     window_ink
+        addq.w  #2,d4
+        lea     .name(pc),a1
+        bsr     popup_line
+        addq.w  #1,d4
+        lea     dialog_path_label(pc),a1
+        bsr     popup_line
+        addq.w  #1,d4
+        bsr     dialog_rule
+        addq.w  #1,d4
+        lea     .size(pc),a1
+        bsr     popup_line
+        lea     .type(pc),a1
+        moveq   #PROPERTY_RIGHT,d1
+        bsr     dialog_label
+        addq.w  #1,d4
+        lea     .modified(pc),a1
+        bsr     popup_line
         cmpi.b  #TYPE_EXEC,HDR_TYPE(a2)
         bne.s   .dates
-        lea     property_data(pc),a0
-        bsr.s   file_property_prefix
-        move.l  HDR_DATA(a2),d0
-        bsr     format_uint
-        bsr     popup_buffer
+        lea     .data(pc),a1
+        moveq   #PROPERTY_RIGHT,d1
+        bsr     dialog_label
 .dates:
         addq.w  #1,d4
-        lea     property_modified(pc),a0
+        lea     .backup(pc),a1
+        bsr     popup_line
+        addq.w  #1,d4
+        bsr     dialog_rule
+        addq.w  #1,d4
+        lea     apps_viewer(pc),a1
+        bsr     popup_line
+        addq.w  #1,d4
+        lea     apps_editor(pc),a1
+        bsr     popup_line
+        addq.w  #2,d4
+        lea     apps_double_click(pc),a1
+        moveq   #PROPERTY_RIGHT,d1
+        bsr     dialog_label
+
+        moveq   #INK_WHITE,d1
+        bsr     window_ink
+        moveq   #0,d0
+        move.b  FILE_DEFAULT(a6),d0
+        bsr     association_action_name
+        moveq   #PROPERTY_RIGHT+14,d1
+        bsr     dialog_label
+        move.w  POPUP_ROW(a6),d4
+        addq.w  #2,d4
+        lea     SELECT_NAME(a6),a1
+        moveq   #PROPERTY_PATH_COL,d1
+        bsr     dialog_label
+        addq.w  #1,d4
+        addq.w  #PROPERTY_PATH_COL-BUTTON_LEFT,d6
+        bsr     file_path_line
+        subq.w  #PROPERTY_PATH_COL-BUTTON_LEFT,d6
+        addq.w  #2,d4
+        moveq   #0,d0
+        move.b  HDR_TYPE(a2),d0
+        bsr     file_property_number
+        lea     TEXT_BUFFER(a6),a1
+        move.l  HDR_LENGTH(a2),d0
+        bsr     format_uint
+        lea     .bytes(pc),a0
+        moveq   #6,d0
+        bsr     bytes_copy
+        bsr     file_property_info
+        addq.w  #1,d4
+        cmpi.b  #TYPE_EXEC,HDR_TYPE(a2)
+        bne.s   .times
+        move.l  HDR_DATA(a2),d0
+        bsr     file_property_number
+.times:
         move.l  HDR_DATE(a2),d0
-        bsr.s   file_property_date
+        bsr     file_property_date
         addq.w  #1,d4
-        lea     property_backup(pc),a0
         move.l  HDR_BACKUP(a2),d0
-        bsr.s   file_property_date
+        bsr     file_property_date
+        addq.w  #2,d4
+        movea.l FILE_VIEWER(a6),a1
+        bsr.s   .program
         addq.w  #1,d4
-        lea     done_button(pc),a1
-        bra     popup_line
+        movea.l FILE_EDITOR(a6),a1
+; A1 points to the selected path/template pair, or zero for an unset role.
+.program:
+        move.l  a1,d0
+        bne.s   .show
+        lea     .missing(pc),a1
+.show:
+        moveq   #PROPERTY_PATH_COL,d1
+        bra     dialog_label
+
+.done:  dc.w    BUTTON_WIDTH
+        dc.b    '  [Done]  '
+.name:  dc.w    4
+        dc.b    'Name'
+.size:  dc.w    4
+        dc.b    'Size'
+.type:  dc.w    9
+        dc.b    'QDOS type',0
+.data:  dc.w    9
+        dc.b    'Dataspace',0
+.modified:
+        dc.w    8
+        dc.b    'Modified'
+.backup:
+        dc.w    6
+        dc.b    'Backup'
+.bytes: dc.b    ' bytes'
+.missing:
+        dc.w    1
+        dc.b    '-',0
+
+;------------------------------------------------------------------------------
+; file_property_number / file_property_date / file_property_info
+; Input: D4.W row, D6.W dialog origin and A6 state. Number and Date take
+; D0.L unsigned value or timestamp. Info takes A1 after the formatted text.
+; Output: right-column number or left-column date, size or missing date.
+; Modifies D0-D3, A0-A1 and CCR. Preserves the dialog origin.
+;------------------------------------------------------------------------------
+file_property_number:
+        lea     TEXT_BUFFER(a6),a1
+        bsr     format_uint
+        moveq   #PROPERTY_NUMBER,d1
+        bra     dialog_buffer
+
+file_property_date:
+        lea     TEXT_BUFFER(a6),a1
+        tst.l   d0
+        beq.s   .missing
+        bsr     format_timestamp
+        bra.s   file_property_info
+.missing:
+        move.b  #'-',(a1)+
+file_property_info:
+        moveq   #PROPERTY_INFO_COL,d1
+        bra     dialog_buffer
 
 ;------------------------------------------------------------------------------
 ; file_path_line
@@ -357,22 +524,10 @@ file_path_line:
         bra     popup_buffer
 
 ;------------------------------------------------------------------------------
-; file_property_date / file_property_prefix
-; Input: A0 counted label and A6 state. Prefix copies the label into the
-; text buffer, returning A1 after it. Date also takes D0.L QDOS timestamp,
-; D4.W row and D6.W popup column and draws the label and timestamp, or a dash.
-; Modifies D0-D3, A0-A1 and CCR.
+; file_property_prefix
+; Input: A0 counted label and A6 state. Output: copy to TEXT_BUFFER with
+; A1 after the last byte. Modifies D0, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
-file_property_date:
-        move.l  d0,-(sp)
-        bsr.s   file_property_prefix
-        move.l  (sp)+,d0
-        beq.s   .missing
-        bsr     format_timestamp
-        bra     popup_buffer
-.missing:
-        move.b  #'-',(a1)+
-        bra     popup_buffer
 file_property_prefix:
         lea     TEXT_BUFFER(a6),a1
         move.w  (a0)+,d0
@@ -386,32 +541,9 @@ run_params_label: dc.w 22
                   dc.b 'Run with Parameters...'
 properties_label: dc.w 10
                   dc.b 'Properties'
-params_label:    dc.w 14
-                 dc.b 'Run parameters'
-run_button:      dc.w 5
-                 dc.b '[Run]'
-                 even
 run_error_label: dc.w 10
                  dc.b 'Run failed'
 properties_error_label: dc.w 22
                         dc.b 'Cannot read properties'
 error_file_not_exec: dc.w 26
                      dc.b 'File is not a QDOS program'
-property_size:   dc.w 13
-                 dc.b 'Size (bytes) '
-                 even
-property_type:   dc.w 10
-                 dc.b 'QDOS type '
-property_no_default: dc.w 15
-                     dc.b '   Default none'
-                     even
-property_run_default: dc.w 14
-                      dc.b '   Default Run'
-property_data:   dc.w 18
-                 dc.b 'Dataspace (bytes) '
-property_modified: dc.w 9
-                   dc.b 'Modified '
-                   even
-property_backup: dc.w 7
-                 dc.b 'Backup '
-                 even

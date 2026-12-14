@@ -399,4 +399,8 @@ thing_entry:
         include "qlfiles_copy.inc"
         include "qlfiles_transfer_ui.inc"
         include "qlfiles_file.inc"
+        include "qlfiles_associations.inc"
+        include "qlfiles_dialog.inc"
+        include "qlfiles_apps.inc"
+        include "qlfiles_open_with.inc"
         end

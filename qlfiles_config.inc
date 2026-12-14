@@ -11,7 +11,11 @@
 ;==============================================================================
 
 SMS_SSJB        equ     $08                     ; suspend the current job
-CONFIG_CAP      equ     19200                   ; worst-case escaped JSON with padding
+; Original settings fit 19,200 bytes. Each rule needs at most 247 bytes
+; (37 key, two 42-byte paths, two 63-byte templates) escaped up to sixfold,
+; plus 128 bytes for the default action, keys and punctuation.
+CONFIG_CAP      equ     19200+RULE_MAX*1610
+CONFIG_CHUNK    equ     16384                   ; positive word for I/O and ADDA.W
 HOME_RET_STR    equ     $a100                   ; HOME Thing caller-sized string result
 CONFIG_TRIES    equ     25                      ; one tick per busy retry
 CONFIG_DIR_LEN  equ     11                      ; 'qlfilescfg_' including the directory underscore
@@ -24,6 +28,8 @@ CONFIG_FAVORITE_UP equ   13
 CONFIG_FAVORITE_DOWN equ 14
 CONFIG_DEVICE_HIDE equ  15
 CONFIG_DEVICE_SHOW equ  16
+CONFIG_RULE_SAVE equ    17
+CONFIG_RULE_DELETE equ  18
 
 ;------------------------------------------------------------------------------
 ; config_locate
@@ -277,6 +283,8 @@ config_status:
 ;------------------------------------------------------------------------------
 config_apply:
         move.b  CONFIG_UPDATE(a6),d0
+        cmpi.b  #CONFIG_RULE_SAVE,d0
+        bhs     association_apply
         cmpi.b  #CONFIG_DEVICE_HIDE,d0
         bhs     sidebar_device_preference
         cmpi.b  #CONFIG_FAVORITE_ADD,d0
@@ -529,6 +537,7 @@ config_read:
 ; geometry. Preserves registers, modifies CCR.
 ;------------------------------------------------------------------------------
 config_defaults:
+        clr.w   RULE_COUNT(a6)
         clr.w   FAVORITE_COUNT(a6)
         clr.w   HIDDEN_COUNT(a6)
         clr.l   PREF_RECT(a6)
@@ -557,12 +566,12 @@ config_read_file:
 .read:
         movea.l a5,a0
         movea.l a4,a1
-        move.w  d4,d2
+        bsr     config_chunk
         moveq   #0,d1
         moveq   #IOB_FMUL,d0
         bsr     action_io
         move.l  d0,d5
-        cmp.w   d4,d1
+        cmp.w   d2,d1
         bhi.s   .bad_count
         adda.w  d1,a4
         sub.w   d1,d4
@@ -650,12 +659,12 @@ config_write_temp:
 .write:
         movea.l a5,a0
         movea.l a4,a1
-        move.w  d4,d2
+        bsr.s   config_chunk
         moveq   #0,d1
         moveq   #IOB_SMUL,d0
         bsr     action_io
         move.l  d0,d5
-        cmp.w   d4,d1
+        cmp.w   d2,d1
         bhi.s   .bad_count
         adda.w  d1,a4
         sub.w   d1,d4
@@ -680,6 +689,20 @@ config_write_temp:
         bsr     action_close
 .done:
         movem.l (sp)+,d4-d5/a4-a5
+        rts
+
+;------------------------------------------------------------------------------
+; config_chunk
+; Input: D4.W unsigned remaining buffer size. Output: D2.L transfer limit.
+; Modifies D2 and CCR. Keep the byte count positive for signed word offsets.
+;------------------------------------------------------------------------------
+config_chunk:
+        moveq   #0,d2
+        move.w  d4,d2
+        cmpi.w  #CONFIG_CHUNK,d2
+        bls.s   .done
+        move.w  #CONFIG_CHUNK,d2
+.done:
         rts
 
 ;------------------------------------------------------------------------------

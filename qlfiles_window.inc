@@ -898,8 +898,14 @@ window_event:
         addq.w  #8,d4                          ; [Path] begins 8 cells left of [X]
         cmpi.w  #6,d4
         blo     .edit_location
+        addq.w  #8,d4                          ; [Apps] is left of [Path]
+        cmpi.w  #6,d4
+        blo.s   .apps
         moveq   #DRAG_MOVE,d0
-        bra.s   .start_frame
+        bra     .start_frame
+.apps:
+        bsr     apps_manage
+        bra     .continue
 .toolbar:
         cmpi.w  #LOCATION_ROW,d5
         bne.s   .panes
@@ -1290,6 +1296,11 @@ window_draw:
         subi.w  #CLOSE_WIDTH+10,d1
         moveq   #0,d2
         bsr     window_text
+        lea     apps_button(pc),a1
+        move.w  WIN_COLS(a6),d1
+        subi.w  #CLOSE_WIDTH+18,d1
+        moveq   #0,d2
+        bsr     window_text
 
         bsr     window_draw_navigation
         moveq   #INK_GREEN,d1
@@ -1486,21 +1497,12 @@ window_draw_entry:
 .unselected:
         btst    #0,d5
         beq.s   .plain
-        move.l  #ROW_STRIPE,d1
-        moveq   #-1,d2
-        moveq   #IOW_STRT,d0
-        bsr     window_io
         move.w  SIDE_WIDTH(a6),d2
         addq.w  #DIVIDER_WIDTH,d2
         move.w  WIN_RECT+RECT_W(a6),d3
         sub.w   d2,d3
         subi.w  #SCROLL_PIXELS,d3
-        movem.l d5/a2,-(sp)
-        moveq   #1,d5
-        lea     stripe_colours(pc),a2
-        moveq   #IOW_BLKT,d0
-        bsr     window_region
-        movem.l (sp)+,d5/a2
+        bsr     window_stripe
         bra.s   .entry_ink
 .plain:
         moveq   #INK_BLACK,d1
@@ -2108,6 +2110,27 @@ window_io:
         move.l  d0,DRAW_ERROR(a6)
         rts
 
+;------------------------------------------------------------------------------
+; window_stripe
+; Input: D2.W left and D3.W width in pixels, D4.W row, A6 state.
+; Output: dim background and matching text strip for a listing row or
+; input field. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+window_stripe:
+        movem.l d5/a2,-(sp)
+        movem.l d2-d3,-(sp)
+        move.l  #ROW_STRIPE,d1
+        moveq   #-1,d2
+        moveq   #IOW_STRT,d0
+        bsr     window_io
+        movem.l (sp)+,d2-d3
+        moveq   #1,d5
+        lea     stripe_colours(pc),a2
+        moveq   #IOW_BLKT,d0
+        bsr     window_region
+        movem.l (sp)+,d5/a2
+        rts
+
 console_name:
         dc.w    .end-console_name-2
         dc.b    'con_0000x0000a0000x0000'
@@ -2135,6 +2158,9 @@ forward_text:
 edit_path_button:
         dc.w    6
         dc.b    '[Path]'
+apps_button:
+        dc.w    6
+        dc.b    '[Apps]'
 hidden_device_marker:
         dc.w    1
         dc.b    '-'
