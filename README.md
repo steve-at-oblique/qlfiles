@@ -37,8 +37,8 @@ You can also use `EX` directly from the following emulator host drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
 after the 30-byte header. Specify `16486` bytes of dataspace for QL Files
-1.5.6, `16488` for 1.5.5, `16484` for 1.5.0 through 1.5.4, `11516` for
-1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
+1.5.6 through 1.5.9, `16488` for 1.5.5, `16484` for 1.5.0 through 1.5.4,
+`11516` for 1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
 
 The title bar shows the installed version.
 
@@ -117,8 +117,10 @@ pixels or more. Narrower windows show the date to leave room for filenames.
 ## Favorites and window preferences
 
 - Right-click the current path or a folder in the file listing and choose
-  **Add to Favorites**. Accept the suggested name or enter your own. The
-  sidebar shows the name you chose.
+  **Add to Favorites**. Check the path above **Name**, then accept the
+  suggested name or type your own. **Rename Favorite** changes only the
+  sidebar name. In either dialog, press Return or click **[OK]** to save.
+  **[Cancel]**, **[X]** and Escape discard your changes.
 - Click a Favorite to open its directory. Click it again to refresh that
   directory. Right-click a Favorite to rename it, move it up or down, or
   remove the shortcut. These actions leave the directory and its files intact.
@@ -162,16 +164,19 @@ locations per window.
 - Right-click a selected row to open its menu and keep the selection.
   Right-click another row to select that item and open its menu. Use
   **Rename** for a single item or **Delete** for one or more items.
-- **Rename** opens an editable field with the current name filled in. Use
+- **Rename** shows the original path and fills in the current name.
+  **New Folder** shows the parent path and starts with a blank name.
+  Both dialogs put the caret in **Name**. Enter just the name. Use
   Left and Right or click in the field to move the caret. Type to insert at
   the caret. Rub Out (Ctrl+Left) or Backspace removes the character to its
-  left, and Ctrl+Right removes the character under it. Click **OK** to save
-  or **Cancel** to discard your changes.
-- **Delete is permanent.** Starting with QL Files 1.3.0, deleting a nonempty
-  folder also deletes all its files and subfolders. Check the selected item
-  count and the warning before clicking **Delete**. One confirmation covers
-  the entire selection, including every level of each folder. **Cancel** or
-  Escape leaves everything untouched.
+  left, and Ctrl+Right removes the character under it. Press Return or click
+  **[OK]** to save. **[Cancel]**, **[X]** and Escape discard your changes.
+- **Delete is permanent.** For one item, check its full path. For several
+  items, check the directory path and selected item count. A warning appears
+  when deletion includes the contents of a folder. Clicking **[Delete]**
+  confirms the entire selection, including all files and subfolders inside
+  those folders. Return does not confirm deletion. **[Cancel]**, **[X]**
+  and Escape leave the selection and its contents intact.
 - Close files and stop other jobs writing to the folder before deleting it.
   On SMSQmulator, a newly created WIN file can be invisible until its first
   close. The drive can allow its folder to be removed in the meantime.
@@ -180,8 +185,9 @@ locations per window.
   confirmation is open, QL Files leaves that folder in place.
 - If an item cannot be removed, QL Files stops deleting that folder and
   continues with the other selected items. Files already deleted cannot be
-  restored. The report names the selected item and gives the first error.
-  Use **Next** to review additional failures.
+  restored. The **Delete report** shows the path of each failed selection
+  and the first error encountered for that item. Click **[Next]** to review
+  another failure. **[Done]**, **[X]** and Escape close the report.
 - Right-click the current directory path at the top of the window or empty
   space in the listing for **New Folder**, **Select All**, or **Refresh**.
   The path bar works even when files fill the listing. The listing reloads
@@ -337,9 +343,11 @@ check **[Apps]** before changing other settings.
    the path bar or an empty part of the listing and choose **Paste**. You can
    also right-click a Device or Favorite and paste there while staying in the
    current directory.
-3. If a destination file already exists, choose **Replace**, **Replace All**,
-   **Skip**, **Skip All**, or **Cancel**. The **All** choices apply to the
-   remaining conflicts in this paste. Cancel stops the remaining work.
+3. If a destination file already exists, compare **From** (the source) and
+   **To** (the existing file). Choose **[Replace]** or **[Skip]** for this
+   file. **[Replace All]** and **[Skip All]** apply to this conflict and
+   any that follow in the same paste. **[Cancel]**, **[X]** or Escape
+   stops the remaining work.
 
 After moving items between windows, press **F5** in the source window to
 update its listing.
@@ -347,8 +355,9 @@ update its listing.
 Folders are copied recursively. If a folder of the same name already exists,
 its contents are merged and conflicting files are handled individually.
 Pasting onto the original item or into one of its own subfolders is rejected.
-The status bar shows progress. If any items fail, use **Next** in the report
-to see the other failures. Report counts refer to the items in the clipboard.
+The status bar shows progress. The **Clipboard report** counts completed,
+failed and skipped items from the clipboard. Click **[Next]** to review
+additional failures. **[Done]**, **[X]** and Escape close the report.
 If a nested destination exceeds the QDOS limit of 36 bytes after the device
 prefix, including folder names and their underscores, the report gives the
 reason and identifies the source that could not be copied.
@@ -372,8 +381,10 @@ the source is kept. A file and a folder sharing a name cannot replace each other
 
 ## Error messages
 
-Paste, Delete, Rename, New Folder, program launches and Properties show errors
-in a dialog. Navigation, device refresh and settings errors appear in the status
+If Rename, New Folder, Run or Properties fails, the dialog shows the attempted
+name or file and the reason. Click **[Done]** or **[X]**, or press Return or
+Escape to close it. Paste and Delete have their own reports.
+Navigation, device refresh and settings errors appear in the status
 bar. The app displays these messages for common QDOS errors and shows the
 code for other errors.
 

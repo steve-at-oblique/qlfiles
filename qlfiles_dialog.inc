@@ -18,7 +18,7 @@ FORM_FOOT_ROWS  equ     2                       ; button row and bottom margin
 ; dialog_button
 ; Input: D4.W column and D5.W row relative to the dialog, A6 popup state.
 ; Output: D0.L and CCR positive for the primary button, negative for [X]
-; or Cancel, zero for other cells. Modifies D0 and CCR.
+; or the secondary button, zero for other cells. Modifies D0 and CCR.
 ;------------------------------------------------------------------------------
 dialog_button:
         tst.w   d5
@@ -37,11 +37,13 @@ dialog_button:
         blo.s   .other
         cmpi.w  #BUTTON_LEFT+BUTTON_WIDTH,d4
         blo.s   .accept
-        cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
-        beq.s   .other                         ; read-only, no Cancel
-        cmpi.w  #FORM_RIGHT_COL,d4
+        move.l  a1,-(sp)
+        bsr.s   dialog_secondary
+        movea.l (sp)+,a1
+        beq.s   .other
+        cmp.w   d0,d4
         blo.s   .other
-        cmpi.w  #FORM_RIGHT_COL+8,d4
+        cmpi.w  #FORM_COLS-BUTTON_LEFT,d4
         bhs.s   .other
 .cancel:
         moveq   #-1,d0
@@ -50,6 +52,44 @@ dialog_button:
         moveq   #1,d0
         rts
 .other:
+        moveq   #0,d0
+        rts
+
+;------------------------------------------------------------------------------
+; dialog_secondary
+; Input: A6 popup state. Output: A1 counted secondary button, D0.W column,
+; or D0.W zero and Z set when absent. Modifies D0, A1 and CCR. Keep the
+; report footer and hit area in step when Next changes to Done.
+;------------------------------------------------------------------------------
+dialog_secondary:
+        lea     cancel_button(pc),a1
+        cmpi.b  #POP_DELETE_ERRORS,POPUP_KIND(a6)
+        blo.s   .place
+        beq.s   .deletions
+        cmpi.b  #POP_TRANSFER_REPORT,POPUP_KIND(a6)
+        beq.s   .transfer
+        cmpi.b  #POP_TRANSFER_COLLISION,POPUP_KIND(a6)
+        beq.s   .place
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        beq.s   .place
+        cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        bhs.s   .place
+        bra.s   .none                         ; read-only properties and errors
+.deletions:
+        move.l  FAIL_NUMBER(a6),d0
+        cmp.l   FAIL_COUNT(a6),d0
+        bhs.s   .none
+        bra.s   .done
+.transfer:
+        tst.l   TRANSFER_NEXT(a6)
+        bmi.s   .none
+.done:
+        lea     done_button(pc),a1
+.place:
+        moveq   #FORM_COLS-BUTTON_LEFT,d0
+        sub.w   (a1),d0
+        rts
+.none:
         moveq   #0,d0
         rts
 
@@ -87,10 +127,9 @@ dialog_frame:
         movea.l a2,a1
         bsr     popup_line
         bsr     dialog_white
-        cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
+        bsr     dialog_secondary
         beq.s   .done
-        lea     cancel_button(pc),a1
-        moveq   #FORM_RIGHT_COL,d1
+        move.w  d0,d1
         bsr     dialog_label
 .done:
         movem.l (sp)+,d4-d5
@@ -196,37 +235,275 @@ dialog_buffer:
         rts
 
 ;------------------------------------------------------------------------------
-; dialog_file
-; Input: D4.W title row, D6.W origin, A6 selected path. Output: display
-; the complete filename and a divider for Open With or Run with Parameters.
-; Leaves D4.W at the first field. Modifies D0-D4, A0-A1 and CCR.
+; dialog_file / dialog_context
+; Input: D4.W title row, D6.W origin, A6 state. Use the selected file or
+; supply A0 counted path and A1 caption at dialog_context. Output: path and
+; divider, D4.W at first field. Modifies D0-D4, A0-A1, TEXT_BUFFER and CCR.
 ;------------------------------------------------------------------------------
 dialog_file:
-        addq.w  #2,d4
+        lea     ACTION_PATH(a6),a0
         lea     .file(pc),a1
-        bsr     popup_line
-        addq.w  #SINGLE_INSET,d6
-        bsr     file_path_line
-        subq.w  #SINGLE_INSET,d6
+        bra.s   dialog_context
+.file:  dc.w    5
+        dc.b    'File:',0
+dialog_context:
+        addq.w  #2,d4
+        bsr.s   dialog_path_row
         addq.w  #1,d4
         bsr     dialog_rule
         addq.w  #1,d4
         rts
-.file:  dc.w    5
-        dc.b    'File:',0
+
+;------------------------------------------------------------------------------
+; dialog_path_row
+; Input: A0 counted path, A1 caption, D4.W row, D6.W origin, A6 state.
+; Output: caption and path with control bytes made visible.
+; Modifies D0-D3, A0-A1, TEXT_BUFFER and CCR.
+;------------------------------------------------------------------------------
+dialog_path_row:
+        move.l  a0,-(sp)
+        bsr     popup_line
+        movea.l (sp)+,a0
+        addq.w  #SINGLE_INSET,d6
+        bsr     file_path_text
+        subq.w  #SINGLE_INSET,d6
+        rts
 
 ;------------------------------------------------------------------------------
 ; dialog_edit_row
-; Input: A6 Path or parameter dialog. Output: D0.W relative row for pointer
+; Input: A6 single-field dialog. Output: D0.W relative row for pointer
 ; placement and field-only repaints. Modifies D0 and CCR.
 ;------------------------------------------------------------------------------
 dialog_edit_row:
         moveq   #EDIT_ROW,d0
-        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
-        bne.s   .done
-        moveq   #PARAM_ROW,d0
+        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #CONTEXT_ROW,d0
 .done:
         rts
+
+;------------------------------------------------------------------------------
+; dialog_name
+; Input: D4.W top row, D5.W height, D6.W column, D7.W popup kind, A6 state.
+; Output: focused name editor below the original item, parent directory or
+; saved Favorite target. Modifies D0-D5, A0-A2, TEXT_BUFFER and CCR.
+;------------------------------------------------------------------------------
+dialog_name:
+        lea     rename_label(pc),a1
+        cmpi.w  #POP_RENAME,d7
+        beq.s   .frame
+        lea     folder_label(pc),a1
+        cmpi.w  #POP_NEW_FOLDER,d7
+        beq.s   .frame
+        lea     favorite_rename_label(pc),a1
+        cmpi.w  #POP_FAVORITE_NAME,d7
+        beq.s   .frame
+        lea     add_favorite_label(pc),a1
+.frame:
+        lea     dialog_ok(pc),a2
+        bsr     dialog_frame
+        lea     .name_hint(pc),a2
+        lea     ACTION_PATH(a6),a0
+        cmpi.w  #POP_RENAME,d7
+        beq.s   .show
+        lea     CURRENT_PATH(a6),a0
+        cmpi.w  #POP_NEW_FOLDER,d7
+        beq.s   .show
+        lea     CONFIG_TARGET(a6),a0
+        lea     .favorite_hint(pc),a2
+.show:
+        bsr     dialog_path_context
+        lea     dialog_name_label(pc),a1
+        bra     dialog_input
+.name_hint:
+        dc.w    .end_name-.name_hint-2
+        dc.b    'Enter the name without the path.'
+.end_name:
+        even
+.favorite_hint:
+        dc.w    .end_favorite-.favorite_hint-2
+        dc.b    'This name appears in the sidebar.'
+.end_favorite:
+        even
+
+;------------------------------------------------------------------------------
+; dialog_path_context
+; Input and output as dialog_context with A0 counted path. Supplies the
+; Path caption. Modifies D0-D4, A0-A1, TEXT_BUFFER and CCR.
+;------------------------------------------------------------------------------
+dialog_path_context:
+        lea     .path(pc),a1
+        bra     dialog_context
+.path:  dc.w    5
+        dc.b    'Path:',0
+
+;------------------------------------------------------------------------------
+; dialog_delete
+; Input: D4.W top row, D5.W height, D6.W column, A6 prepared selection.
+; Output: confirmation for one full path or a batch in the current directory.
+; Modifies D0-D4, A0-A2, TEXT_BUFFER and CCR. The warning reflects the
+; inspection at confirmation time and never changes the marked folders.
+;------------------------------------------------------------------------------
+dialog_delete:
+        lea     delete_label(pc),a1
+        lea     .delete(pc),a2
+        bsr     dialog_frame
+        lea     CURRENT_PATH(a6),a0
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .context
+        lea     ACTION_PATH(a6),a0
+.context:
+        bsr     dialog_path_context
+        lea     .question(pc),a0
+        bsr     file_property_prefix
+        move.l  SELECT_COUNT(a6),d0
+        bsr     format_uint
+        lea     .items(pc),a0
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .count
+        lea     .item(pc),a0
+.count:
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        bsr     popup_buffer
+        addq.w  #2,d4
+        lea     .permanent(pc),a1
+        tst.b   DELETE_TREE(a6)
+        beq.s   .warning
+        lea     .tree(pc),a1
+.warning:
+        bsr     popup_line
+        addq.w  #1,d4
+        bra     dialog_rule
+.delete:
+        dc.w    BUTTON_WIDTH
+        dc.b    ' [Delete] '
+.question:
+        dc.w    .end_question-.question-2
+        dc.b    'Permanently delete '
+.end_question:
+        even
+.item:  dc.w    6
+        dc.b    ' item?'
+.items: dc.w    7
+        dc.b    ' items?',0
+.permanent:
+        dc.w    .end_permanent-.permanent-2
+        dc.b    'This cannot be undone.'
+.end_permanent:
+        even
+.tree:  dc.w    .end_tree-.tree-2
+        dc.b    'Includes all files and subfolders.'
+.end_tree:
+        even
+
+;------------------------------------------------------------------------------
+; dialog_action_error
+; Input: D4.W top row, D5.W height, D6.W column, D7.W popup kind, A6 state.
+; Output: attempted name or file and the error in a read-only dialog.
+; Name validation can fail before a complete target path has been built.
+; Modifies D0-D4, A0-A2, TEXT_BUFFER and CCR.
+;------------------------------------------------------------------------------
+dialog_action_error:
+        lea     dialog_done(pc),a2
+        cmpi.w  #POP_RUN_ERROR,d7
+        bhs.s   .file
+        lea     rename_error_label(pc),a1
+        cmpi.w  #POP_RENAME_ERROR,d7
+        beq.s   .name
+        lea     folder_error_label(pc),a1
+.name:
+        bsr     dialog_frame
+        lea     EDIT_NAME(a6),a0
+        lea     .caption(pc),a1
+        bsr     dialog_context
+        bra.s   .reason
+.file:
+        lea     run_error_label(pc),a1
+        cmpi.w  #POP_RUN_ERROR,d7
+        beq.s   .path
+        lea     properties_error_label(pc),a1
+.path:
+        bsr     dialog_frame
+        bsr     dialog_file
+.reason:
+        move.l  ACTION_ERROR(a6),d0
+        bra.s   dialog_error_line
+.caption:
+        dc.w    5
+        dc.b    'Name:',0
+
+;------------------------------------------------------------------------------
+; dialog_error_line
+; Input: D0.L error, D4.W row, D5.W height, D6.W origin, A6 state. Output:
+; reason or numeric code and footer rule. Modifies D0-D4, A0-A1, TEXT_BUFFER
+; and CCR. A batch error sits one row higher than an individual failure.
+;------------------------------------------------------------------------------
+dialog_error_line:
+        bsr     format_error_reason
+        move.l  a0,d1
+        beq.s   .number
+        movea.l a0,a1
+        bsr     popup_line
+        bra.s   .rule
+.number:
+        lea     TEXT_BUFFER(a6),a1
+        lea     error_text(pc),a0
+        bsr     format_error_number
+        bsr     popup_buffer
+.rule:
+        move.w  POPUP_ROW(a6),d4
+        add.w   d5,d4
+        subq.w  #FORM_FOOT_ROWS+1,d4
+        bra     dialog_rule
+
+;------------------------------------------------------------------------------
+; dialog_report_frame
+; Input: A1 title, D4.W top row, D5.W height, D6.W column, A6 report.
+; Output: Next and Done when more failures remain, otherwise Done alone.
+; Modifies D0-D3, A0-A2, TEXT_BUFFER and CCR.
+;------------------------------------------------------------------------------
+dialog_report_frame:
+        move.l  a1,-(sp)
+        bsr     dialog_secondary
+        movea.l (sp)+,a1
+        lea     dialog_done(pc),a2
+        beq     dialog_frame
+        lea     .next(pc),a2
+        bra     dialog_frame
+.next:  dc.w    BUTTON_WIDTH
+        dc.b    '  [Next]  '
+
+;------------------------------------------------------------------------------
+; dialog_delete_report
+; Input: D4.W top row, D5.W height, D6.W column, A6 retained failure list.
+; Output: selected item's full path, failure number and first error. Borrows
+; the row until action_report_close. Modifies D0-D4, A0-A2, ACTION_PATH,
+; TEXT_BUFFER and CCR.
+;------------------------------------------------------------------------------
+dialog_delete_report:
+        lea     .title(pc),a1
+        bsr     dialog_report_frame
+        bsr     action_failure_row
+        bsr     action_row_path
+        lea     ACTION_PATH(a6),a0
+        bsr     dialog_path_context
+        lea     .failed(pc),a0
+        bsr     file_property_prefix
+        move.l  FAIL_NUMBER(a6),d0
+        bsr     format_uint
+        move.b  #'/',(a1)+
+        move.l  FAIL_COUNT(a6),d0
+        bsr     format_uint
+        bsr     popup_buffer
+        addq.w  #2,d4
+        move.l  ROW_PICK(a2),d0
+        bra     dialog_error_line
+.title: dc.w    13
+        dc.b    'Delete report',0
+.failed:
+        dc.w    12
+        dc.b    'Failed item '
 
 ;------------------------------------------------------------------------------
 ; dialog_path / dialog_parameters / dialog_input
@@ -284,6 +561,9 @@ dialog_input:
         addq.w  #1,d4
         bra     dialog_rule
 
+dialog_name_label:
+                dc.w    4
+                dc.b    'Name'
 dialog_path_label:
                 dc.w    4
                 dc.b    'Path'
@@ -291,3 +571,5 @@ dialog_open:    dc.w    BUTTON_WIDTH
                 dc.b    '  [Open]  '
 dialog_ok:      dc.w    BUTTON_WIDTH
                 dc.b    '   [OK]   '
+dialog_done:    dc.w    BUTTON_WIDTH
+                dc.b    '  [Done]  '

@@ -458,13 +458,13 @@ PROPERTY_NUMBER equ     FORM_COLS-BUTTON_LEFT-10 ; full unsigned QDOS long
 ;------------------------------------------------------------------------------
 file_properties_draw:
         lea     properties_label(pc),a1
-        lea     .done(pc),a2
+        lea     dialog_done(pc),a2
         bsr     dialog_frame
         lea     DIR_BUFFER(a6),a2
         moveq   #INK_GREEN,d1
         bsr     window_ink
         addq.w  #2,d4
-        lea     .name(pc),a1
+        lea     dialog_name_label(pc),a1
         bsr     popup_line
         addq.w  #1,d4
         lea     dialog_path_label(pc),a1
@@ -554,10 +554,6 @@ file_properties_draw:
         moveq   #PROPERTY_PATH_COL,d1
         bra     dialog_label
 
-.done:  dc.w    BUTTON_WIDTH
-        dc.b    '  [Done]  '
-.name:  dc.w    4
-        dc.b    'Name'
 .size:  dc.w    4
         dc.b    'Size'
 .type:  dc.w    9
@@ -601,12 +597,14 @@ file_property_info:
         bra     dialog_buffer
 
 ;------------------------------------------------------------------------------
-; file_path_line
-; Input: A6 ACTION_PATH, D4.W row and D6.W popup column. Output: full path
-; with control bytes made visible. Modifies D0-D3, A0-A1 and CCR.
+; file_path_line / file_path_text
+; Input: A6 state, D4.W row, D6.W popup column. Use ACTION_PATH or supply
+; A0 counted path at file_path_text. Output: full path with control bytes
+; made visible. Modifies D0-D3, A0-A1, TEXT_BUFFER and CCR.
 ;------------------------------------------------------------------------------
 file_path_line:
         lea     ACTION_PATH(a6),a0
+file_path_text:
         move.w  (a0)+,d0
         lea     TEXT_BUFFER(a6),a1
         moveq   #PATH_MAX,d1

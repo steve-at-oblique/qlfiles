@@ -358,9 +358,10 @@ TRANSFER_ERROR  equ     TRANSFER_OMIT+4        ; long batch-level error
 TRANSFER_PAGE   equ     TRANSFER_ERROR+4       ; long report row index
 TRANSFER_POLICY equ     TRANSFER_PAGE+4        ; byte collision choice for remaining files
 TRANSFER_CHOICE equ     TRANSFER_POLICY+1      ; byte modal result, zero while open
-TRANSFER_NAME   equ     TRANSFER_CHOICE+1      ; long collision destination path pointer
-TRANSFER_BYTES  equ     TRANSFER_NAME+4        ; long remaining bytes of current file
+TRANSFER_FRAME  equ     TRANSFER_CHOICE+1      ; borrowed transfer frame during a collision
+TRANSFER_BYTES  equ     TRANSFER_FRAME+4        ; long remaining bytes of current file
 TRANSFER_TICK   equ     TRANSFER_BYTES+4       ; long bytes until next progress repaint
+TRANSFER_NEXT   equ     TRANSFER_TICK          ; after copy, next report index or -1
 TRANSFER_WORK   equ     TRANSFER_TICK+4        ; long owned file-copy workspace
 TRANSFER_STOP   equ     TRANSFER_WORK+4        ; byte user canceled batch
 FILE_SIZE_CHARS equ     TRANSFER_STOP+2        ; word formatted maximum for current listing

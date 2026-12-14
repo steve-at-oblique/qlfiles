@@ -10,16 +10,16 @@
 ; Clipboard menu commands, progress, collision questions and paste reports.
 ;==============================================================================
 
-TRANSFER_DIALOG_COLS equ  47
 CHOICE_REPLACE  equ     1
 CHOICE_REPLACE_ALL equ   2
 CHOICE_SKIP     equ     3
 CHOICE_SKIP_ALL equ     4
 CHOICE_CANCEL   equ     5
-CHOICE_ROW      equ     3
-CHOICE_LEFT     equ     2
-CHOICE_MIDDLE   equ     15
-CHOICE_RIGHT    equ     32
+CHOICE_BUTTON_ROW equ   CONTEXT_ROWS-FORM_FOOT_ROWS
+CHOICE_ALL_ROW  equ     CHOICE_BUTTON_ROW-2
+REPLACE_ALL_COL equ     24
+SKIP_ALL_COL    equ     FORM_COLS-BUTTON_LEFT-10
+SKIP_COL        equ     (FORM_COLS-6)/2
 
 ;------------------------------------------------------------------------------
 ; transfer_menu_prepare / transfer_menu_paste
@@ -105,8 +105,7 @@ transfer_choose_collision:
         beq.s   .replace
         cmpi.b  #CHOICE_SKIP_ALL,TRANSFER_POLICY(a6)
         beq.s   .skip
-        pea     TF_DEST(a4)
-        move.l  (sp)+,TRANSFER_NAME(a6)
+        move.l  a4,TRANSFER_FRAME(a6)          ; both paths live through the modal wait
         clr.b   TRANSFER_CHOICE(a6)
         moveq   #POP_TRANSFER_COLLISION,d0
         bsr     popup_dialog
@@ -143,7 +142,7 @@ transfer_choose_collision:
 .replace_close:
         moveq   #0,d0
 .close:
-        clr.l   TRANSFER_NAME(a6)
+        clr.l   TRANSFER_FRAME(a6)
         clr.b   POPUP_KIND(a6)
         move.l  d0,-(sp)
         bsr     window_draw
@@ -182,11 +181,22 @@ transfer_report:
         st      DRAW_PENDING(a6)
         rts
 .open:
-        move.l  #-1,TRANSFER_PAGE(a6)
+        moveq   #-1,d0
+        move.l  d0,TRANSFER_PAGE(a6)
+        move.l  d0,TRANSFER_NEXT(a6)
+        tst.l   TRANSFER_FAILED(a6)
+        beq.s   .show
+        move.l  a2,-(sp)
         tst.l   TRANSFER_ERROR(a6)
-        bne.s   .show
+        bne.s   .look_ahead
         bsr.s   transfer_next_failure
         move.l  d0,TRANSFER_PAGE(a6)
+.look_ahead:
+        ; Cache the next failure once per page for painting and hit testing.
+        ; A batch error precedes any individual failures.
+        bsr.s   transfer_next_failure
+        move.l  d0,TRANSFER_NEXT(a6)
+        movea.l (sp)+,a2
 .show:
         moveq   #POP_TRANSFER_REPORT,d0
         bra     popup_dialog
@@ -243,33 +253,29 @@ transfer_dialog_event:
         cmpi.b  #KEY_HIT,d6
         bne.s   .done
         bsr     popup_cell
-        cmpi.w  #CHOICE_ROW,d5
-        beq.s   .upper_choices
-        cmpi.w  #CHOICE_ROW+1,d5
+        bsr     dialog_button
+        bmi.s   .cancel
+        bne.s   .replace
+        cmpi.w  #CHOICE_ALL_ROW,d5
+        beq.s   .all
+        cmpi.w  #CHOICE_BUTTON_ROW,d5
         bne.s   .done
-        subi.w  #CHOICE_LEFT,d4
-        cmpi.w  #10,d4
-        blo.s   .skip_all
-        subi.w  #CHOICE_MIDDLE-CHOICE_LEFT,d4
-        cmpi.w  #8,d4
-        bhs.s   .done
-.cancel:
-        moveq   #CHOICE_CANCEL,d0
-        bra.s   .choice
-.skip_all:
-        moveq   #CHOICE_SKIP_ALL,d0
-        bra.s   .choice
-.upper_choices:
-        subi.w  #CHOICE_LEFT,d4
-        cmpi.w  #9,d4
-        blo.s   .replace
-        subi.w  #CHOICE_MIDDLE-CHOICE_LEFT,d4
-        cmpi.w  #13,d4
-        blo.s   .replace_all
-        subi.w  #CHOICE_RIGHT-CHOICE_MIDDLE,d4
-        cmpi.w  #6,d4
+        subi.w  #SKIP_COL,d4
+        cmp.w   skip_button(pc),d4
         bhs.s   .done
         moveq   #CHOICE_SKIP,d0
+        bra.s   .choice
+.all:
+        subi.w  #REPLACE_ALL_COL,d4
+        cmp.w   replace_all_button(pc),d4
+        blo.s   .replace_all
+        subi.w  #SKIP_ALL_COL-REPLACE_ALL_COL,d4
+        cmp.w   skip_all_button(pc),d4
+        bhs.s   .done
+        moveq   #CHOICE_SKIP_ALL,d0
+        bra.s   .choice
+.cancel:
+        moveq   #CHOICE_CANCEL,d0
         bra.s   .choice
 .replace:
         moveq   #CHOICE_REPLACE,d0
@@ -286,62 +292,69 @@ transfer_dialog_event:
         cmpi.b  #KEY_HIT,d6
         bne.s   .done
         bsr     popup_cell
-        cmpi.w  #DIALOG_BUTTONS,d5
-        bne.s   .done
-        subi.w  #BUTTON_LEFT,d4
-        cmpi.w  #BUTTON_WIDTH,d4
-        blo.s   .next_page
-        subi.w  #BUTTON_RIGHT-BUTTON_LEFT,d4
-        cmpi.w  #BUTTON_WIDTH,d4
-        bhs.s   .done
+        bsr     dialog_button
+        beq.s   .done
+        bmi.s   .dismiss
+        move.l  TRANSFER_NEXT(a6),d0
+        bmi.s   .dismiss
+        move.l  d0,TRANSFER_PAGE(a6)
+        bsr     transfer_next_failure
+        move.l  d0,TRANSFER_NEXT(a6)
+        bset    #DRAW_DIALOG_BIT,DRAW_PENDING(a6)
+        rts
 .dismiss:
         bsr     transfer_report_free
         clr.b   POPUP_KIND(a6)
         st      DRAW_PENDING(a6)
         rts
-.next_page:
-        bsr     transfer_next_failure
-        tst.l   d0
-        bmi.s   .done
-        move.l  d0,TRANSFER_PAGE(a6)
-        st      DRAW_PENDING(a6)
-        rts
 
 ;------------------------------------------------------------------------------
 ; transfer_dialog_draw
-; Input: D4/D6 popup origin, D7 dialog kind, A6 state. Output: paints its
-; contents. Modifies D0-D5, A0-A2 and CCR. Button locations match the hit
-; regions in transfer_dialog_event.
+; Input: D4.W top row, D5.W height, D6.W column, D7.W kind, A6 state.
+; Output: collision prompt or clipboard report. The prompt borrows the
+; suspended transfer frame. Modifies D0-D5, A0-A2, TEXT_BUFFER and CCR.
 ;------------------------------------------------------------------------------
 transfer_dialog_draw:
-        addq.w  #1,d4
         cmpi.w  #POP_TRANSFER_REPORT,d7
         beq     .report
         lea     transfer_exists(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        movea.l TRANSFER_NAME(a6),a0
-        bsr     transfer_dialog_path
-        addq.w  #1,d4
-        lea     replace_button(pc),a1
+        lea     replace_button(pc),a2
+        bsr     dialog_frame
+        movea.l TRANSFER_FRAME(a6),a2
+        lea     TF_SOURCE(a2),a0
+        lea     .from(pc),a1
+        bsr     dialog_context
+        lea     TF_DEST(a2),a0
+        lea     .to(pc),a1
+        bsr     dialog_path_row
+        addq.w  #CHOICE_ALL_ROW-CONTEXT_ROW,d4
+        lea     .remaining(pc),a1
         bsr     popup_line
         lea     replace_all_button(pc),a1
-        moveq   #CHOICE_MIDDLE,d1
-        bsr     transfer_dialog_button
-        lea     skip_button(pc),a1
-        moveq   #CHOICE_RIGHT,d1
-        bsr     transfer_dialog_button
-        addq.w  #1,d4
+        moveq   #REPLACE_ALL_COL,d1
+        bsr     dialog_label
         lea     skip_all_button(pc),a1
-        bsr     popup_line
-        lea     cancel_button(pc),a1
-        moveq   #CHOICE_MIDDLE,d1
-        bra     transfer_dialog_button
+        moveq   #SKIP_ALL_COL,d1
+        bsr     dialog_label
+        addq.w  #1,d4
+        bsr     dialog_rule
+        addq.w  #1,d4
+        lea     skip_button(pc),a1
+        moveq   #SKIP_COL,d1
+        bra     dialog_label
+.from:  dc.w    5
+        dc.b    'From:',0
+.to:    dc.w    3
+        dc.b    'To:',0
+.remaining:
+        dc.w    19
+        dc.b    'Remaining conflicts',0
 .report:
-        lea     TEXT_BUFFER(a6),a1
+        lea     .title(pc),a1
+        bsr     dialog_report_frame
+        addq.w  #2,d4
         lea     transfer_done_text(pc),a0
-        move.w  (a0)+,d0
-        bsr     bytes_copy
+        bsr     file_property_prefix
         move.l  TRANSFER_DONE(a6),d0
         bsr     format_uint
         lea     transfer_failed_text(pc),a0
@@ -356,6 +369,8 @@ transfer_dialog_draw:
         bsr     format_uint
         bsr     popup_buffer
         addq.w  #1,d4
+        bsr     dialog_rule
+        addq.w  #1,d4
         move.l  TRANSFER_PAGE(a6),d0
         bmi.s   .batch_detail
         bsr     clipboard_item
@@ -364,35 +379,35 @@ transfer_dialog_draw:
         move.l  d0,-(sp)
         cmpi.l  #TRANSFER_PATH_LIMIT,d0
         bne.s   .item_path
-        bsr.s   transfer_limit_report_path
+        bsr     transfer_limit_report_path
 .item_path:
-        bsr.s   transfer_dialog_path
-        addq.w  #1,d4
+        lea     .from(pc),a1
+        bsr     dialog_path_row
+        addq.w  #2,d4
         move.l  (sp)+,d0
-        bsr.s   transfer_dialog_error
-        bra.s   .report_buttons
+        bra     dialog_error_line
 .batch_detail:
         move.l  TRANSFER_ERROR(a6),d0
-        beq.s   .cancel_detail
-        bsr.s   transfer_dialog_error
-        bra.s   .report_buttons
-.cancel_detail:
+        beq.s   .summary
+        addq.w  #1,d4
+        bra     dialog_error_line
+.summary:
+        lea     .skipped(pc),a1
         tst.b   TRANSFER_STOP(a6)
-        beq.s   .report_buttons
+        beq.s   .message
         lea     transfer_canceled_text(pc),a1
+.message:
+        addq.w  #1,d4
         bsr     popup_line
-.report_buttons:
-        move.w  POPUP_ROW(a6),d4
-        addq.w  #DIALOG_BUTTONS,d4
-        bsr     transfer_next_failure
-        tst.l   d0
-        bmi.s   .done_button
-        lea     next_button(pc),a1
-        bsr     popup_line
-.done_button:
-        lea     done_button(pc),a1
-        moveq   #BUTTON_RIGHT,d1
-        bra.s   transfer_dialog_button
+        addq.w  #2,d4
+        bra     dialog_rule
+.title: dc.w    16
+        dc.b    'Clipboard report'
+.skipped:
+        dc.w    .end-.skipped-2
+        dc.b    'Existing files were skipped.'
+.end:
+        even
 
 ;------------------------------------------------------------------------------
 ; transfer_limit_report_path
@@ -418,36 +433,6 @@ transfer_limit_report_path:
 .done:
         rts
 
-;------------------------------------------------------------------------------
-; transfer_dialog_path / transfer_dialog_error / transfer_dialog_button
-; Input: A0 counted path, D0.L error, or A1 counted button with D1.W
-; column offset. D4/D6 specify row and popup column, A6 state. Output:
-; prints sanitized path, error or button. Modifies D0-D3, A0-A1 and CCR.
-;------------------------------------------------------------------------------
-transfer_dialog_path:
-        move.w  (a0)+,d0
-        lea     TEXT_BUFFER(a6),a1
-        moveq   #PATH_MAX,d1
-        bsr     format_name
-        bra     popup_buffer
-
-transfer_dialog_error:
-        bsr     format_error_reason
-        move.l  a0,d1
-        beq.s   .number
-        movea.l a0,a1
-        bra     popup_line
-.number:
-        lea     TEXT_BUFFER(a6),a1
-        lea     error_text(pc),a0
-        bsr     format_error_number
-        bra     popup_buffer
-
-transfer_dialog_button:
-        add.w   d6,d1
-        move.w  d4,d2
-        bra     window_text
-
 cut_label:
         dc.w    3
         dc.b    'Cut'
@@ -460,9 +445,8 @@ paste_label:
         dc.b    'Paste'
         even
 replace_button:
-        dc.w    9
-        dc.b    '[Replace]'
-        even
+        dc.w    BUTTON_WIDTH
+        dc.b    '[Replace] '
 replace_all_button:
         dc.w    13
         dc.b    '[Replace All]'

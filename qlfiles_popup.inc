@@ -38,16 +38,11 @@ POP_APPS        equ     24
 POP_OPEN_WITH   equ     25
 
 MENU_COLS       equ     25
-DIALOG_COLS     equ     44
-FILE_ERROR_COLS equ     PATH_MAX+5
-DIALOG_ROWS     equ     6
-DIALOG_BUTTONS  equ     4
 EDIT_ROW        equ     2
-EDIT_COLS       equ     NAME_MAX+1               ; one extra cell for the end caret
 FORM_COLS       equ     MIN_COLS
-PATH_ROWS       equ     8
-PARAM_ROW       equ     EDIT_ROW+2              ; program path precedes the field
-PARAM_ROWS      equ     PATH_ROWS+2
+COMPACT_ROWS    equ     8
+CONTEXT_ROW     equ     EDIT_ROW+2              ; context path precedes the field
+CONTEXT_ROWS    equ     COMPACT_ROWS+2
 SINGLE_INSET    equ     FORM_COLS-4-(PATH_MAX+1)
 APPS_INSET      equ     8                       ; field starts after label
 APPS_EDIT_COLS  equ     FORM_COLS-APPS_INSET-4
@@ -57,7 +52,6 @@ WITH_PROGRAM_ROW equ    4
 WITH_ARGS_ROW   equ     WITH_PROGRAM_ROW+WITH_FIELD_STEP
 WITH_EDIT_COLS  equ     APPS_EDIT_COLS-10       ; right controls and two-column gap
 BUTTON_LEFT     equ     2
-BUTTON_RIGHT    equ     24
 BUTTON_WIDTH    equ     10
 
 ;------------------------------------------------------------------------------
@@ -156,14 +150,13 @@ menu_heights:
 ;------------------------------------------------------------------------------
 ; popup_dialog
 ; Input: D0.B dialog kind, A6 state. Output: centered dialog state and a
-; scheduled redraw. Modifies D0, D3 and CCR.
+; scheduled redraw. Modifies D0 and CCR.
 ;------------------------------------------------------------------------------
 popup_dialog:
         move.b  d0,POPUP_KIND(a6)
         clr.w   EDIT_FIRST(a6)
-        bsr.s   popup_dialog_width
         move.w  WIN_COLS(a6),d0
-        sub.w   d3,d0
+        subi.w  #FORM_COLS,d0
         lsr.w   #1,d0
         move.w  d0,POPUP_COL(a6)
         bsr.s   popup_dialog_rows
@@ -175,10 +168,9 @@ popup_dialog:
         rts
 
 ;------------------------------------------------------------------------------
-; popup_dialog_rows / popup_dialog_width / popup_edit_width
-; Input: A6 state. Output: dialog height in D0.W, dialog width in D3.W, or
-; field width in D0.W, respectively.
-; Modifies the output register and CCR. The location holds a full QL path.
+; popup_dialog_rows / popup_edit_width
+; Input: A6 state. Output: dialog height or field width in D0.W.
+; Modifies D0 and CCR. All dialogs have the same width.
 ;------------------------------------------------------------------------------
 popup_dialog_rows:
         moveq   #FORM_ROWS,d0
@@ -186,37 +178,19 @@ popup_dialog_rows:
         bhs.s   .done
         cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
         beq.s   .done
-        moveq   #PARAM_ROWS,d0
-        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
-        beq.s   .done
-        moveq   #PATH_ROWS,d0
+        moveq   #COMPACT_ROWS,d0
+        cmpi.b  #POP_RUN_ERROR,POPUP_KIND(a6)
+        bhs.s   .done
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
         beq.s   .done
-        moveq   #DIALOG_ROWS,d0
+        cmpi.b  #POP_RENAME_ERROR,POPUP_KIND(a6)
+        beq.s   .done
+        cmpi.b  #POP_FOLDER_ERROR,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #CONTEXT_ROWS,d0
 .done:
         rts
 
-popup_dialog_width:
-        moveq   #FORM_COLS,d3
-        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        beq.s   .done
-        cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
-        beq.s   .done
-        cmpi.b  #POP_APPS,POPUP_KIND(a6)
-        bhs.s   .done
-        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
-        beq.s   .done
-        moveq   #FILE_ERROR_COLS,d3
-        cmpi.b  #POP_RUN_ERROR,POPUP_KIND(a6)
-        bhs.s   .done
-        cmpi.b  #POP_TRANSFER_COLLISION,POPUP_KIND(a6)
-        blo.s   .standard
-        moveq   #TRANSFER_DIALOG_COLS,d3
-        rts
-.standard:
-        moveq   #DIALOG_COLS,d3
-.done:
-        rts
 popup_edit_width:
         moveq   #WITH_EDIT_COLS,d0
         cmpi.b  #POP_OPEN_WITH,POPUP_KIND(a6)
@@ -224,12 +198,7 @@ popup_edit_width:
         moveq   #APPS_EDIT_COLS,d0
         cmpi.b  #POP_APPS,POPUP_KIND(a6)
         bhs.s   .done
-        moveq   #PATH_MAX+1,d0
-        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
-        beq.s   .done
-        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        beq.s   .done
-        moveq   #EDIT_COLS,d0
+        moveq   #PATH_MAX+1,d0                ; spare cell for the end caret
 .done:
         rts
 
@@ -260,50 +229,34 @@ popup_event:
         move.b  POPUP_KIND(a6),d7
         cmpi.w  #POP_APPS,d7
         bhs     .apps
-        cmpi.w  #POP_RUN_PARAMS,d7
-        bhs.s   .file_dialog
         cmpi.w  #POP_TRANSFER_COLLISION,d7
-        bhs     .transfer_dialog
+        beq     .transfer_dialog
+        cmpi.w  #POP_TRANSFER_REPORT,d7
+        beq     .transfer_dialog
         cmpi.b  #KEY_ESCAPE,d6
         beq     .dismiss
         cmpi.w  #POP_MENU_LAST,d7
         bls     .menu
-        cmpi.w  #POP_RENAME,d7
-        blo.s   .dialog_click
+        cmpi.w  #POP_DELETE,d7
+        beq.s   .dialog_click                 ; Return never confirms deletion
         cmpi.w  #POP_FAVORITE_ADD,d7
         bls     .name_key
-.dialog_click:
-        cmpi.b  #KEY_HIT,d6
-        bne     .done
-        bsr     popup_cell
-.dialog_cell:
-        cmpi.w  #DIALOG_BUTTONS,d5
-        bne     .done
-        subi.w  #BUTTON_LEFT,d4
-        cmpi.w  #BUTTON_WIDTH,d4
-        blo     .primary
-        subi.w  #BUTTON_RIGHT-BUTTON_LEFT,d4
-        cmpi.w  #BUTTON_WIDTH,d4
-        bhs     .done
-        cmpi.w  #POP_RENAME_ERROR,d7
-        blo     .dismiss
-        bra     .done
-.file_dialog:
-        cmpi.b  #KEY_ESCAPE,d6
-        beq     .dismiss
         cmpi.w  #POP_RUN_PARAMS,d7
         beq     .name_key
-        cmpi.w  #POP_PROPERTIES,d7
-        bne.s   .dialog_click
+        cmpi.w  #POP_DELETE_ERRORS,d7
+        beq.s   .dialog_click
+        ; Properties and operation errors have a single Done button.
         cmpi.b  #KEY_ENTER,d6
         beq     .dismiss
         cmpi.b  #KEY_DO,d6
         beq     .name_enter
+.dialog_click:
         cmpi.b  #KEY_HIT,d6
         bne     .done
         bsr     popup_cell
         bsr     dialog_button
-        bne     .dismiss
+        bmi     .dismiss
+        bne     .primary
         bra     .done
 .menu:
         cmpi.b  #KEY_HIT,d6
@@ -354,6 +307,11 @@ popup_event:
         beq.s   .rename
 .confirm:
         bsr     action_prepare_delete
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .confirm_ready
+        bsr     selection_selected_row
+        bsr     action_row_path
+.confirm_ready:
         moveq   #POP_DELETE,d0
         bsr     popup_dialog
         bra     .done
@@ -467,24 +425,13 @@ popup_event:
         bra.s   .edit_key
 .name_click:
         bsr     popup_cell
-        cmpi.w  #POP_RUN_PARAMS,d7
-        beq.s   .single
-        cmpi.w  #POP_LOCATION,d7
-        bne.s   .name_field
-.single:
         bsr     dialog_button
         bmi     .dismiss
         bne     .primary
         bsr     dialog_edit_row
         cmp.w   d0,d5
         bne     .done
-        subq.w  #SINGLE_INSET,d4
-        bra.s   .caret
-.name_field:
-        cmpi.w  #EDIT_ROW,d5
-        bne     .dialog_cell
-.caret:
-        subq.w  #BUTTON_LEFT,d4
+        subi.w  #SINGLE_INSET+BUTTON_LEFT,d4
         bsr     popup_edit_width
         cmp.w   d0,d4
         bhs     .done
@@ -524,7 +471,8 @@ popup_event:
         cmp.l   FAIL_COUNT(a6),d0
         beq.s   .dismiss
         bsr     action_next_failure
-        bra.s   .redraw
+        bset    #DRAW_DIALOG_BIT,DRAW_PENDING(a6)
+        bra     .done
 .submit_name:
         tst.w   EDIT_NAME(a6)
         beq.s   .done
@@ -803,7 +751,7 @@ popup_draw:
 .dialog:
         bsr     popup_dialog_rows
         move.w  d0,d5
-        bsr     popup_dialog_width
+        moveq   #FORM_COLS,d3
         bsr     popup_background
         cmpi.w  #POP_LOCATION,d7
         bne.s   .other
@@ -816,123 +764,22 @@ popup_draw:
         bhs     .draw_file
         cmpi.w  #POP_TRANSFER_COLLISION,d7
         bhs     .draw_transfer
-        addq.w  #1,d4
-        lea     confirm_label(pc),a0
         cmpi.w  #POP_DELETE,d7
-        beq.s   .confirm_text
-        cmpi.w  #POP_DELETE_ERRORS,d7
-        bhs     .error_text
-        lea     rename_label(pc),a1
-        cmpi.w  #POP_RENAME,d7
-        beq.s   .name
-        lea     folder_label(pc),a1
-        cmpi.w  #POP_NEW_FOLDER,d7
-        beq.s   .name
-        lea     favorite_rename_label(pc),a1
-        cmpi.w  #POP_FAVORITE_NAME,d7
-        beq.s   .name
-        lea     add_favorite_label(pc),a1
-.name:
-        bsr     popup_line
-        addq.w  #1,d4
-        bsr     popup_draw_edit
-        lea     confirm_button(pc),a1
-        bra.s   .buttons
-.confirm_text:
-        lea     TEXT_BUFFER(a6),a1
-        move.w  (a0)+,d0
-        bsr     bytes_copy
-        move.l  SELECT_COUNT(a6),d0
-        bsr     format_uint
-        lea     items_label(pc),a0
-        cmpi.l  #1,SELECT_COUNT(a6)
-        bne.s   .items
-        lea     item_label(pc),a0
-.items:
-        move.w  (a0)+,d0
-        bsr     bytes_copy
-        bsr     popup_buffer
-        cmpi.l  #1,SELECT_COUNT(a6)
-        bne.s   .warning
-        addq.w  #1,d4
-        lea     SELECT_NAME(a6),a1
-        bsr     popup_line
-.warning:
-        tst.b   DELETE_TREE(a6)
-        beq.s   .delete_button
-        addq.w  #1,d4
-        lea     tree_warning(pc),a1
-        bsr     popup_line
-.delete_button:
-        lea     delete_button(pc),a1
-.buttons:
-        move.w  POPUP_ROW(a6),d4
-        addq.w  #DIALOG_BUTTONS,d4
-        bsr     popup_line
-        lea     cancel_button(pc),a1
-        bra     .right_button
-.error_text:
-        lea     rename_error_label(pc),a1
-        cmpi.w  #POP_RENAME_ERROR,d7
-        beq.s   .named_error
-        lea     folder_error_label(pc),a1
-        cmpi.w  #POP_FOLDER_ERROR,d7
-        beq.s   .named_error
-        lea     failed_label(pc),a0
-        lea     TEXT_BUFFER(a6),a1
-        move.w  (a0)+,d0
-        bsr     bytes_copy
-        move.l  FAIL_NUMBER(a6),d0
-        bsr     format_uint
-        move.b  #'/',(a1)+
-        move.l  FAIL_COUNT(a6),d0
-        bsr     format_uint
-        bsr     popup_buffer
-        bsr     action_failure_row
-        lea     ROW_NAME(a2),a0
-        moveq   #0,d0
-        move.b  ROW_NAME_LEN(a2),d0
-        addq.w  #1,d4
-        bsr     popup_safe_name
-        move.l  ROW_PICK(a2),d0
-        bra.s   .code
-.named_error:
-        bsr     popup_line
-        addq.w  #1,d4
-        bsr     popup_edit_line
-        move.l  ACTION_ERROR(a6),d0
-.code:
-        addq.w  #1,d4
-        bsr     format_error_reason
-        move.l  a0,d1
-        beq.s   .code_number
-        movea.l a0,a1
-        bsr     popup_line
-        bra.s   .error_buttons
-.code_number:
-        lea     TEXT_BUFFER(a6),a1
-        lea     error_text(pc),a0
-        bsr     format_error_number
-        bsr     popup_buffer
-.error_buttons:
-        addq.w  #1,d4
-        lea     done_button(pc),a1
-        cmpi.w  #POP_DELETE_ERRORS,d7
-        bne.s   .last_button
-        move.l  FAIL_NUMBER(a6),d0
-        cmp.l   FAIL_COUNT(a6),d0
-        beq.s   .last_button
-        lea     next_button(pc),a1
-        bsr     popup_line
-        lea     done_button(pc),a1
-.right_button:
-        move.w  d6,d1
-        addi.w  #BUTTON_RIGHT,d1
-        move.w  d4,d2
-        bsr     window_text
+        bne.s   .name
+        bsr     dialog_delete
         bra     .done
-.last_button:
-        bsr     popup_line
+.name:
+        cmpi.w  #POP_FAVORITE_ADD,d7
+        bhi.s   .report
+        bsr     dialog_name
+        bra     .done
+.report:
+        cmpi.w  #POP_DELETE_ERRORS,d7
+        bne.s   .error_text
+        bsr     dialog_delete_report
+        bra     .done
+.error_text:
+        bsr     dialog_action_error
 .done:
         movem.l (sp)+,d4-d7/a2
         rts
@@ -943,21 +790,9 @@ popup_draw:
         cmpi.w  #POP_PROPERTIES,d7
         beq.s   .properties
         cmpi.w  #POP_RUN_PARAMS,d7
-        bne.s   .file_error
+        bne.s   .error_text
         bsr     dialog_parameters
-        bra     .done
-.file_error:
-        addq.w  #1,d4
-        lea     run_error_label(pc),a1
-        cmpi.w  #POP_RUN_ERROR,d7
-        beq.s   .error_path
-        lea     properties_error_label(pc),a1
-.error_path:
-        bsr     popup_line
-        addq.w  #1,d4
-        bsr     file_path_line
-        move.l  ACTION_ERROR(a6),d0
-        bra     .code
+        bra.s   .done
 .properties:
         bsr     file_properties_draw
         bra     .done
@@ -985,6 +820,10 @@ popup_redraw_edit:
         btst    #DRAW_DIALOG_BIT,d5
         beq.s   .field
         cmpi.b  #POP_APPS,POPUP_KIND(a6)
+        bhs.s   .editor
+        bsr     popup_draw                    ; Next replaces only the report
+        bra.s   .status
+.editor:
         beq.s   .dialog
         bsr     with_update
         bra.s   .status
@@ -1010,17 +849,9 @@ popup_redraw_edit:
         addq.w  #APPS_INSET,d6
         bra.s   .draw
 .standard:
-        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
-        beq.s   .single
-        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        bne.s   .row
-.single:
         bsr     dialog_edit_row
         add.w   d0,d4
         addq.w  #SINGLE_INSET,d6
-        bra.s   .draw
-.row:
-        addq.w  #EDIT_ROW,d4
 .draw:
         bsr.s   popup_draw_edit
 .status:
@@ -1039,8 +870,6 @@ popup_redraw_edit:
 ; at the end. Restores dialog text colours. Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 popup_draw_edit:
-        move.l  d5,-(sp)
-        moveq   #INK_BLACK,d1
         move.w  d6,d2
         addq.w  #BUTTON_LEFT,d2
         mulu    #CHAR_W,d2
@@ -1058,21 +887,7 @@ popup_draw_edit:
         addq.w  #1,d0
         mulu    #CHAR_W,d0
         move.w  d0,d3
-        moveq   #1,d5
-        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
-        bhs.s   .stripe
-        cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        bne.s   .plain
-.stripe:
         bsr     window_stripe
-        bra.s   .ink
-.plain:
-        bsr     window_fill_region
-        moveq   #IOW_SSTR,d0
-        moveq   #INK_BLACK,d1
-        bsr     window_io
-.ink:
-        move.l  (sp)+,d5
         moveq   #INK_WHITE,d1
         bsr     window_ink
         bsr     popup_edit_line
@@ -1094,9 +909,9 @@ popup_draw_edit:
         bra     window_write
 
 ;------------------------------------------------------------------------------
-; popup_edit_line / popup_safe_name
-; Input: A6 state, D4.W screen row, D6.W dialog column. For a cached name,
-; A0 points to its D0.W bytes. Output: name with control bytes made visible.
+; popup_edit_line
+; Input: A6 state, D4.W screen row, D6.W dialog column.
+; Output: field text with control bytes in names made visible.
 ; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 popup_edit_line:
@@ -1107,7 +922,7 @@ popup_edit_line:
         cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
         beq.s   .params
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
-        bne.s   popup_safe_name
+        bne.s   .name
         lea     TEXT_BUFFER(a6),a1
         moveq   #PATH_MAX,d1
         bsr     format_name
@@ -1125,7 +940,7 @@ popup_edit_line:
         lea     TEXT_BUFFER(a6),a1
         bsr     bytes_copy
         bra     popup_buffer
-popup_safe_name:
+.name:
         lea     TEXT_BUFFER(a6),a1
         moveq   #NAME_MAX,d1
         bsr     format_name
@@ -1187,22 +1002,6 @@ select_label:   dc.w 10
 refresh_label:  dc.w 7
                 dc.b 'Refresh'
                 even
-confirm_label:  dc.w .end-confirm_label-2
-                dc.b 'Permanently delete '
-.end:
-                even
-tree_warning:   dc.w .end-tree_warning-2
-                dc.b 'Includes all files and subfolders.'
-.end:
-                even
-item_label:     dc.w 6
-                dc.b ' item?'
-items_label:    dc.w 7
-                dc.b ' items?'
-                even
-failed_label:   dc.w 15
-                dc.b 'Delete failure '
-                even
 rename_error_label:
                 dc.w 13
                 dc.b 'Rename failed'
@@ -1211,10 +1010,6 @@ folder_error_label:
                 dc.w 17
                 dc.b 'New Folder failed'
                 even
-delete_button:  dc.w 8
-                dc.b '[Delete]'
-confirm_button: dc.w 4
-                dc.b '[OK]'
 cancel_button:  dc.w 8
                 dc.b '[Cancel]'
 next_button:    dc.w 6
