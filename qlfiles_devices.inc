@@ -195,12 +195,14 @@ devices_snapshot:
         move.b  #DRV_EXCLUDED,DRV_KIND(a2)
         bra.s   .saved
 .standard:
-        ; Classify by original name even after PTH_USE, RAM_USE or DEV_USEN.
+        ; Use the original name so renaming a driver cannot change its class.
         cmpi.w  #3,IOD_DNAM-IOD_IOLK(a4)
         bne.s   .saved
         move.l  IOD_DNAM+2-IOD_IOLK(a4),d0
         andi.l  #$ffffff00,d0
         cmpi.l  #'PTH'<<8,d0                    ; search list, not a directory root
+        beq.s   .exclude
+        cmpi.l  #'SUB'<<8,d0                    ; SUB 0.06 only translates single-record reads
         beq.s   .exclude
         cmpi.l  #'DEV'<<8,d0
         bne.s   .check_ram
