@@ -35,14 +35,17 @@ You can also use `EX` directly from the following emulator host drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
 after the 30-byte header and specify `11428` bytes of dataspace for QL Files
-1.0.0 through 1.3.3.
+1.0.0 through 1.3.4.
 
 The title bar shows the installed version.
 
 ### Skip devices during startup and refresh
 
-QL Files 1.3.3 automatically skips SERNET stations, PTH search paths and
-SUB drives during startup and refresh, even if you rename the drivers.
+QL Files 1.3.4 skips network stations `N1_` through `N8_` and `I1_` through
+`I8_` during startup and refresh. This applies to any driver named exactly
+`N` or `I`. Longer names such as `NFA` are unaffected.
+
+QL Files also skips SERNET, PTH and SUB even if you rename those drivers.
 SNL drives are still checked. For a directory shortcut, use a DEV alias
 that points directly to the underlying directory.
 
@@ -62,7 +65,7 @@ DEV mappings need an available target. Use `-s dev` to skip alias checks.
 
 QL Files still reads settings beside the executable. Opening a path or
 Favorite manually can still access a skipped drive. Launch without `-s`
-to clear your exclusions. SERNET, PTH and SUB remain excluded.
+to clear your exclusions. The automatic exclusions still apply.
 
 ## Browse directories
 

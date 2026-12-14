@@ -186,12 +186,18 @@ devices_snapshot:
         move.l  d5,DRV_NAME(a2)
         clr.w   DRV_KIND(a2)
 
-        ; SERNET 2.18-3.01 locates its own driver by this signature,
-        ; which overlaps IOD_DNAM. Retain its usage name so a later
-        ; driver with the same name cannot trigger a station open.
+        ; QL and IP network linkages use the space at IOD_DNAM for
+        ; I/O vectors. Match the full zero-padded usage name so NFA
+        ; and other longer names remain eligible for discovery.
+        cmpi.l  #'N'<<24,d5
+        beq.s   .exclude
+        cmpi.l  #'I'<<24,d5
+        beq.s   .exclude
+        ; SERNET 2.18-3.01 uses a signature overlapping IOD_DNAM.
         cmpi.l  #'SNET',SERNET_ID-IOD_IOLK(a4)
         bne.s   .standard
 .exclude:
+        ; Reserve the name so a later duplicate cannot trigger an open.
         move.b  #DRV_EXCLUDED,DRV_KIND(a2)
         bra.s   .saved
 .standard:
