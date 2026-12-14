@@ -104,21 +104,13 @@ popup_position_menu:
         move.w  d1,d0
 .column:
         move.w  d0,POPUP_COL(a6)
-        bsr.s   popup_menu_rows
-        move.w  WIN_ROWS(a6),d1
-        sub.w   d0,d1
-        cmp.w   d5,d1
-        bls.s   .row
-        move.w  d5,d1
-.row:
-        move.w  d1,POPUP_ROW(a6)
+        bsr     menu_layout
         st      DRAW_PENDING(a6)
-.done:
         rts
 
 ;------------------------------------------------------------------------------
 ; popup_menu_rows
-; Input: A6 state with a menu open. Output: D0.W menu height in text rows.
+; Input: A6 state with a menu open. Output: D0.W command count.
 ; Modifies D0, A0 and CCR.
 ;------------------------------------------------------------------------------
 popup_menu_rows:
@@ -144,7 +136,7 @@ popup_menu_rows:
         rts
 
 menu_heights:
-        dc.b    3,4,5,4,1,1,1
+        dc.b    MENU_MANY_COUNT,4,MENU_FOLDER_COUNT,4,1,1,1
         even
 
 ;------------------------------------------------------------------------------
@@ -221,7 +213,8 @@ popup_location:
 ;------------------------------------------------------------------------------
 ; popup_event
 ; Input: D6.B PE stroke, A6 state. Output: handles the open overlay and
-; consumes the event. Modifies D0-D3, A0-A1 and CCR.
+; consumes the event. D0.L zero or an error restoring the window outline.
+; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 popup_event:
         movem.l d4-d7/a2,-(sp)
@@ -233,10 +226,10 @@ popup_event:
         beq     .transfer_dialog
         cmpi.w  #POP_TRANSFER_REPORT,d7
         beq     .transfer_dialog
-        cmpi.b  #KEY_ESCAPE,d6
-        beq     .dismiss
         cmpi.w  #POP_MENU_LAST,d7
         bls     .menu
+        cmpi.b  #KEY_ESCAPE,d6
+        beq     .dismiss
         cmpi.w  #POP_DELETE,d7
         beq.s   .dialog_click                 ; Return never confirms deletion
         cmpi.w  #POP_FAVORITE_ADD,d7
@@ -259,20 +252,26 @@ popup_event:
         bne     .primary
         bra     .done
 .menu:
-        cmpi.b  #KEY_HIT,d6
-        beq.s   .menu_click
+        moveq   #-2,d5                        ; dismiss without a command
+        cmpi.b  #KEY_ESCAPE,d6
+        beq.s   .release
         cmpi.b  #KEY_DO,d6
-        beq     .dismiss
-        bra     .done
-.menu_click:
-        bsr     popup_cell
-        cmpi.w  #MENU_COLS,d4
-        bhs     .dismiss
-        bsr     popup_menu_rows
-        cmp.w   d0,d5
-        bhs     .dismiss
+        beq.s   .release
+        bsr     menu_pointer
+        cmpi.b  #KEY_HIT,d6
+        bne     .done
+        cmpi.w  #-1,d5
+        beq     .done                         ; border, divider or unavailable
+.release:
+        ; The next action may open another dialog, launch a job or start
+        ; a nested transfer. Release the display hit area before any of them.
         clr.b   POPUP_KIND(a6)
         st      DRAW_PENDING(a6)
+        bsr     window_define
+        tst.l   d0
+        bne     .return
+        tst.w   d5
+        bmi     .done                         ; outside click, Escape or Do
         moveq   #0,d1
         move.b  CLIP_PASTE_ROW(a6),d1
         subq.w  #1,d1
@@ -282,10 +281,13 @@ popup_event:
         beq     .empty_action
         cmpi.w  #POP_MENU_DIRECTORY,d7
         bhi     .sidebar_action
-        cmpi.w  #POP_MENU_ONE,d7
-        bne.s   .item_actions
-        lea     FILE_MENU_ITEMS(a6),a0
-        move.b  (a0,d5.w),d0
+        move.w  d7,d0
+        move.w  d5,d1
+        bsr     menu_item_command
+        cmpi.b  #FOLDER_OPEN,d0
+        beq.s   .open_directory
+        cmpi.b  #FOLDER_FAVORITE,d0
+        beq     .add_directory
         cmpi.b  #FILE_RENAME,d0
         beq.s   .rename
         cmpi.b  #FILE_DELETE,d0
@@ -294,17 +296,12 @@ popup_event:
         beq     .cut_selection
         cmpi.b  #FILE_COPY,d0
         beq     .copy_selection
-        bra     .file_action
-.item_actions:
-        subq.w  #2,d0
-        cmp.w   d0,d5
-        bhs     .capture
-        cmpi.w  #POP_MENU_MANY,d7
-        beq.s   .confirm
-        cmpi.w  #2,d5
-        beq.s   .add_directory
-        tst.w   d5
-        beq.s   .rename
+        bsr     file_menu_action
+        bra     .done
+.open_directory:
+        bsr     selection_selected_row
+        bsr     app_enter
+        bra     .done
 .confirm:
         bsr     action_prepare_delete
         cmpi.l  #1,SELECT_COUNT(a6)
@@ -329,9 +326,6 @@ popup_event:
 .add_directory:
         bsr     selection_selected_row
         bsr     favorite_prompt_directory
-        bra     .done
-.file_action:
-        bsr     file_menu_action
         bra     .done
 .empty_action:
         cmpi.w  #3,d5
@@ -515,14 +509,13 @@ popup_event:
 .redraw:
         st      DRAW_PENDING(a6)
 .done:
+        moveq   #0,d0
+.return:
         movem.l (sp)+,d4-d7/a2
         rts
 .paste:
         bsr     transfer_menu_paste
         bra.s   .done
-.capture:
-        cmp.w   d0,d5
-        bne.s   .copy_selection
 .cut_selection:
         moveq   #CLIP_CUT,d0
         bra.s   .capture_selection
@@ -613,7 +606,7 @@ popup_edit_key:
 ; popup_cell
 ; Input: A6 state and absolute screen pointer position. Output: D4.W column
 ; and D5.W row relative to the overlay, or -1 if left/above it.
-; Modifies D4-D5 and CCR. A captured menu stroke may be outside the console.
+; Modifies D4-D5 and CCR. Strokes may be outside the dialog.
 ;------------------------------------------------------------------------------
 popup_cell:
         move.l  POINTER_POS(a6),d4
@@ -650,103 +643,7 @@ popup_draw:
         move.w  POPUP_COL(a6),d6
         cmpi.w  #POP_MENU_LAST,d7
         bhi     .dialog
-        bsr     popup_menu_rows
-        move.w  d0,d5
-        moveq   #MENU_COLS,d3
-        bsr     popup_background
-        cmpi.w  #POP_MENU_ONE,d7
-        bne.s   .other_menu
-        bsr     file_menu_draw
-        bra     .done
-.other_menu:
-        cmpi.w  #POP_MENU_EMPTY,d7
-        beq.s   .empty
-        cmpi.w  #POP_MENU_MANY,d7
-        beq.s   .delete
-        cmpi.w  #POP_MENU_DIRECTORY,d7
-        bhi.s   .side_menu
-        lea     rename_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-.delete:
-        lea     delete_label(pc),a1
-        bsr     popup_line
-        cmpi.w  #POP_MENU_DIRECTORY,d7
-        bne.s   .item_tail
-        addq.w  #1,d4
-        lea     add_favorite_label(pc),a1
-        bsr     popup_line
-.item_tail:
-        addq.w  #1,d4
-        lea     cut_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     copy_label(pc),a1
-        bsr     popup_line
-        bra     .done
-.empty:
-        lea     folder_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     select_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     refresh_label(pc),a1
-        bsr     popup_line
-        tst.w   CURRENT_PATH(a6)
-        beq     .done
-        addq.w  #1,d4
-.add_favorite:
-        lea     add_favorite_label(pc),a1
-        bra.s   .menu_label
-.side_menu:
-        cmpi.w  #POP_MENU_FAVORITES,d7
-        beq.s   .add_favorite
-        cmpi.w  #POP_MENU_DEVICE,d7
-        beq.s   .device
-        cmpi.w  #POP_MENU_DEVICES,d7
-        beq.s   .visibility
-        lea     favorite_rename_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     favorite_remove_label(pc),a1
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     favorite_up_label(pc),a1
-        tst.w   SIDEBAR_TARGET(a6)
-        bne.s   .up
-        lea     unavailable_label(pc),a1
-.up:
-        bsr     popup_line
-        addq.w  #1,d4
-        lea     favorite_down_label(pc),a1
-        move.w  SIDEBAR_TARGET(a6),d0
-        addq.w  #1,d0
-        cmp.w   FAVORITE_COUNT(a6),d0
-        blo.s   .menu_label
-        lea     unavailable_label(pc),a1
-        bra.s   .menu_label
-.device:
-        move.w  SIDEBAR_TARGET(a6),d0
-        bsr     device_at
-        bsr     sidebar_hidden
-        lea     hide_device_label(pc),a1
-        move.l  a0,d0
-        beq.s   .menu_label
-        lea     show_device_label(pc),a1
-        bra.s   .menu_label
-.visibility:
-        lea     show_hidden_label(pc),a1
-        tst.b   SHOW_HIDDEN(a6)
-        beq.s   .menu_label
-        lea     hide_hidden_label(pc),a1
-.menu_label:
-        bsr     popup_line
-        tst.b   CLIP_PASTE_ROW(a6)
-        beq     .done
-        addq.w  #1,d4
-        lea     paste_label(pc),a1
-        bsr     popup_line
+        bsr     menu_draw
         bra     .done
 .dialog:
         bsr     popup_dialog_rows
@@ -807,7 +704,7 @@ popup_draw:
 
 ;------------------------------------------------------------------------------
 ; popup_redraw_edit
-; Input: A6 state with a field or dialog update pending.
+; Input: A6 state with a menu, field or dialog update pending.
 ; Output: D0.L first paint status. Modifies D0-D3, A0-A1 and CCR.
 ; Retry the same area if PE locks the console. A full repaint always takes
 ; precedence in app_main, including when replacing a menu with a dialog.
@@ -817,6 +714,11 @@ popup_redraw_edit:
         clr.l   DRAW_ERROR(a6)
         move.b  DRAW_PENDING(a6),d5
         clr.b   DRAW_PENDING(a6)
+        btst    #DRAW_MENU_BIT,d5
+        beq.s   .dialog_check
+        bsr     menu_update
+        bra.s   .status
+.dialog_check:
         btst    #DRAW_DIALOG_BIT,d5
         beq.s   .field
         cmpi.b  #POP_APPS,POPUP_KIND(a6)

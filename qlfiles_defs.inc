@@ -28,6 +28,7 @@ IOB_FMUL        equ     $03
 IOB_SMUL        equ     $07
 IOW_DEFW        equ     $0d
 IOW_SPOS        equ     $10
+IOW_SPIX        equ     $17                     ; position text in pixels
 IOW_CLR         equ     $20
 IOW_SPAP        equ     $27
 IOW_SSTR        equ     $28
@@ -98,7 +99,6 @@ PT_STROKE       equ     1
 PT_RELEASE      equ     4
 PT_MOVE         equ     8
 PT_OUTSIDE      equ     16
-PT_CAPTURE      equ     -128                    ; global stroke, infinite wait
 KEY_HIT         equ     1
 KEY_DO          equ     2
 KEY_ESCAPE      equ     27
@@ -155,6 +155,8 @@ FILE_COPY       equ     9
 FILE_RENAME     equ     10
 FILE_DELETE     equ     11
 FILE_OPEN       equ     12                      ; dynamic label supplied by file_menu_label
+FOLDER_OPEN     equ     13
+FOLDER_FAVORITE equ     14
 
 ; Growable arrays. Each descriptor owns its allocation if VEC_DATA is nonzero.
 ; Capacity and count are unsigned words. Counts are widened before addition.
@@ -226,6 +228,7 @@ SORT_SIZE       equ     1
 SORT_DATE       equ     2
 DRAW_FIELD_BIT  equ     0                       ; edit field only, unless full paint is pending
 DRAW_DIALOG_BIT equ     1                       ; dialog changes supersede a field edit
+DRAW_MENU_BIT   equ     2                       ; old and new pointer rows
 
 ; Zero-initialized job-local state addressed through A6. No retained system
 ; pointers. Paths are counted strings. Parent entries are byte lengths into
@@ -369,8 +372,9 @@ SELECT_NAME     equ     FILE_SIZE_CHARS+2      ; counted display name when one r
 TRANSFER_LIMIT_PATH equ SELECT_NAME+2+NAME_MAX ; PATH_SIZE, first blocked child per item
 TRANSFER_LIMIT_REPORTS equ TRANSFER_LIMIT_PATH+PATH_SIZE ; LIST_SIZE, owned report details
 FILE_MENU_COUNT equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE
-FILE_MENU_ITEMS equ     FILE_MENU_COUNT+1       ; up to ten single-file commands
-FILE_DEFAULT    equ     FILE_MENU_ITEMS+10      ; byte resolved double-click action
+MENU_MAX        equ     10                      ; largest menu includes both file roles
+FILE_MENU_ITEMS equ     FILE_MENU_COUNT+1
+FILE_DEFAULT    equ     FILE_MENU_ITEMS+MENU_MAX ; byte resolved double-click action
 FILE_VIEWER     equ     FILE_DEFAULT+1          ; resolved path/template pair or zero
 FILE_EDITOR     equ     FILE_VIEWER+4
 FILE_MATCH      equ     FILE_EDITOR+4           ; winning name rule or zero
@@ -397,6 +401,14 @@ APPS_FIELD      equ     APPS_INDEX+2            ; word active form row
 APPS_MESSAGE    equ     APPS_FIELD+2            ; pointer to counted help or error
 APPS_DIRTY      equ     APPS_MESSAGE+4
 APPS_REMOVING   equ     APPS_DIRTY+1
-APP_STATE       equ     APPS_REMOVING+1
+MENU_GROUPS     equ     APPS_REMOVING+1         ; word, set bit before each new group
+MENU_TOPS       equ     MENU_GROUPS+2           ; byte pixel offsets within menu
+MENU_COUNT      equ     MENU_TOPS+MENU_MAX     ; byte number of commands
+MENU_HEIGHT     equ     MENU_COUNT+1           ; byte height in pixels
+MENU_STEP       equ     MENU_HEIGHT+1          ; byte height of one hit area
+MENU_DISABLED   equ     MENU_STEP+1            ; byte mask for unavailable Favorite moves
+MENU_HOT        equ     MENU_DISABLED+1        ; byte pointer row, -1 for none
+MENU_PAINTED    equ     MENU_HOT+1             ; byte last successfully painted highlight
+APP_STATE       equ     MENU_PAINTED+1
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

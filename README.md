@@ -36,8 +36,9 @@ You can also use `EX` directly from the following emulator host drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
-after the 30-byte header. Specify `16486` bytes of dataspace for QL Files
-1.5.6 through 1.5.9, `16488` for 1.5.5, `16484` for 1.5.0 through 1.5.4,
+after the 30-byte header. Specify `16504` bytes of dataspace for QL Files
+1.5.10 and 1.5.11, `16486` for 1.5.6 through 1.5.9, `16488` for 1.5.5,
+`16484` for 1.5.0 through 1.5.4,
 `11516` for 1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
 
 The title bar shows the installed version.
@@ -162,8 +163,20 @@ locations per window.
   selects a range, and Ctrl+A selects the entire directory, including rows
   outside the visible area. Click an empty part of the listing to clear it.
 - Right-click a selected row to open its menu and keep the selection.
-  Right-click another row to select that item and open its menu. Use
-  **Rename** for a single item or **Delete** for one or more items.
+  Right-click another row to select that item and open its menu.
+- For one folder, choose **Open** to enter it just as you would by
+  double-clicking. **Add to Favorites** saves a shortcut. The next pair
+  of commands is **Cut** and **Copy**, followed by **Rename** and **Delete**.
+- With several items selected, **Cut** and **Copy** appear together above
+  **Delete**. Each command applies to the entire selection.
+- Right-click menus use **Roomy** spacing (16 pixels per command) and
+  switch to **Compact** (12 pixels) when the full menu would be too tall.
+  Green lines separate command groups. Green text marks the double-click
+  action when it opens a folder or launches a program.
+- Move the pointer to highlight a command in green. Click anywhere in the
+  highlighted row to choose it. Moving outside the window and back keeps
+  the menu open without redrawing the listing. Separators and unavailable
+  commands do nothing. Press Escape or click outside the menu to dismiss it.
 - **Rename** shows the original path and fills in the current name.
   **New Folder** shows the parent path and starts with a blank name.
   Both dialogs put the caret in **Name**. Enter just the name. Use

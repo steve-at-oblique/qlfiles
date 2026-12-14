@@ -312,12 +312,14 @@ window_clamp_origin:
         rts
 
 ;------------------------------------------------------------------------------
-; window_define
-; Input: A6 state with calculated rectangle. Output: D0.L PE/console status.
+; window_define / window_outline
+; Input: A6 state with calculated rectangle. At window_outline, A1 supplies
+; a temporary hit area. Drawing stays in WIN_RECT. Output: D0.L status.
 ; Modifies D0-D3, A0-A1 and CCR. PE owns the screen save area for the outline.
 ;------------------------------------------------------------------------------
 window_define:
         lea     WIN_RECT(a6),a1
+window_outline:
         moveq   #0,d1
         moveq   #0,d2
         moveq   #IOP_OUTL,d0
@@ -796,10 +798,10 @@ window_event:
         bhi.s   .check_drag
         tst.b   POPUP_KIND(a6)
         beq.s   .check_drag
-        tst.b   DRAW_PENDING(a6)
-        bne.s   .read_pointer
-        moveq   #PT_CAPTURE,d2
-        moveq   #-1,d3
+        ; Use motion events only while the menu is open. A global
+        ; window request cannot report movement (QPTR, IOP.RPTR).
+        move.l  POINTER_POS(a6),d1
+        moveq   #PT_STROKE+PT_MOVE,d2
         bra.s   .read_pointer
 .check_drag:
         tst.b   SCROLL_DRAG(a6)
@@ -821,7 +823,7 @@ window_event:
         tst.b   POPUP_KIND(a6)
         beq.s   .normal
         bsr     popup_event
-        bra     .continue
+        bra     .done
 .normal:
         cmpi.b  #KEY_ESCAPE,d6
         bne.s   .drag_check
@@ -1034,7 +1036,7 @@ window_event:
         moveq   #POP_MENU_DEVICE,d2
 .sidebar_menu:
         bsr     popup_position_menu
-        bra     .continue
+        bra     .menu_ready
 .open_device:
         bsr     app_select_device
         bra     .continue
@@ -1079,13 +1081,20 @@ window_event:
         bra     .continue
 .context:
         bsr     popup_menu
-        bra     .continue
+        bra.s   .menu_ready
 .clear_selection:
         bsr     selection_clear
         bra     .continue
 .activate_row:
         bsr     file_activate
-        bra     .continue
+.menu_ready:
+        ; A double-click with no default action can also open a menu.
+        tst.b   POPUP_KIND(a6)
+        beq     .continue
+        cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
+        bhi     .continue
+        bsr     menu_capture
+        bra     .done
 .favorite_scroll:
         moveq   #DRAG_FAVORITES,d3
         bra.s   .sidebar_scroll
@@ -2034,15 +2043,26 @@ window_write:
         move.w  WIN_COLS(a6),d0
         subq.w  #1,d0
         sub.w   d1,d0
-        bls.s   .done
+        bhi.s   .clip
+        rts
+.clip:
         cmp.w   d0,d3
         bls.s   .position
         move.w  d0,d3
 .position:
+        moveq   #IOW_SPOS,d0
+
+;------------------------------------------------------------------------------
+; window_write_at
+; Input: D0.B position trap, D1/D2 column and row or X/Y in pixels,
+; D3.W length, A1 bytes, A6 console. Output: bounded text at the requested
+; origin. Caller fits the text within the window. Modifies D0-D3, A0-A1,
+; DRAW_ERROR and CCR.
+;------------------------------------------------------------------------------
+window_write_at:
         tst.w   d3
         beq.s   .done
         movem.l d3/a1,-(sp)
-        moveq   #IOW_SPOS,d0
         bsr.s   window_io
         movem.l (sp)+,d3/a1
         move.w  d3,d2

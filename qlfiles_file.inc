@@ -354,25 +354,6 @@ file_properties:
         bra     popup_dialog
 
 ;------------------------------------------------------------------------------
-; file_menu_draw
-; Input: D4.W first row, D6.W popup column, A6 prepared commands.
-; Output: draws the single-file menu. Modifies D0-D5, A0-A1 and CCR.
-;------------------------------------------------------------------------------
-file_menu_draw:
-        moveq   #0,d5
-.next:
-        lea     FILE_MENU_ITEMS(a6),a0
-        moveq   #0,d0
-        move.b  (a0,d5.w),d0
-        bsr.s   file_menu_label
-        bsr     popup_line
-        addq.w  #1,d4
-        addq.w  #1,d5
-        cmp.b   FILE_MENU_COUNT(a6),d5
-        blo.s   .next
-        rts
-
-;------------------------------------------------------------------------------
 ; file_menu_label
 ; Input: D0.W available command, A6 resolved file. Output: A1 counted label
 ; borrowed until the next TEXT_BUFFER use. Modifies D0-D3, A0-A1 and CCR.

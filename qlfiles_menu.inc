@@ -1,0 +1,414 @@
+;==============================================================================
+; QL Files
+;==============================================================================
+; File:        qlfiles_menu.inc
+; Author:      Steve Jennen
+; Copyright:   (c) 2026 Steve Jennen
+; License:     BSD 2-Clause
+; SPDX-License-Identifier: BSD-2-Clause
+;
+; Right-click menus. Each entry has a pixel offset shared by painting, pointer
+; feedback and command dispatch. Dividers never consume command numbers.
+;==============================================================================
+
+MENU_ROOMY      equ     16
+MENU_COMPACT    equ     12
+MENU_MARGIN     equ     4                       ; includes the frame
+MENU_GAP        equ     4                       ; includes a one-pixel rule
+MENU_WIDTH      equ     MENU_COLS*CHAR_W
+MENU_INNER      equ     MENU_WIDTH-2*FRAME_WIDTH
+MENU_TAIL       equ     5                       ; Cut, Copy, Rename, Delete, Properties
+
+;------------------------------------------------------------------------------
+; menu_layout
+; Input: D5.W clicked window row, A6 prepared menu and optional Paste action.
+; Output: height, row offsets, origin and initial hover. Modifies D0-D3,
+; A0-A1 and CCR. Try Roomy first. Even ten Compact commands, three gaps
+; and two margins fit the minimum 140-pixel window exactly.
+;------------------------------------------------------------------------------
+menu_layout:
+        move.l  d5,-(sp)
+        bsr     popup_menu_rows
+        move.b  d0,MENU_COUNT(a6)
+        clr.b   MENU_DISABLED(a6)
+        moveq   #0,d1
+        move.b  POPUP_KIND(a6),d1
+        cmpi.b  #POP_MENU_ONE,d1
+        bne.s   .fixed
+        subq.w  #MENU_TAIL,d0
+        moveq   #%10101,d2                    ; before Cut, Rename and Properties
+        lsl.w   d0,d2
+        bra.s   .measure
+.fixed:
+        moveq   #0,d2
+        lea     .groups-POP_MENU_MANY(pc),a0
+        move.b  (a0,d1.w),d2
+        cmpi.b  #POP_MENU_FAVORITE,d1
+        bne.s   .paste
+        move.w  SIDEBAR_TARGET(a6),d0
+        bne.s   .down
+        bset    #2,MENU_DISABLED(a6)
+.down:
+        addq.w  #1,d0
+        cmp.w   FAVORITE_COUNT(a6),d0
+        blo.s   .paste
+        bset    #3,MENU_DISABLED(a6)
+.paste:
+        moveq   #0,d0
+        move.b  CLIP_PASTE_ROW(a6),d0
+        beq.s   .measure
+        subq.w  #1,d0
+        bset    d0,d2
+.measure:
+        move.w  d2,MENU_GROUPS(a6)
+        moveq   #MENU_ROOMY,d3
+.layout:
+        lea     MENU_TOPS(a6),a0
+        moveq   #MENU_MARGIN,d0
+        moveq   #0,d1
+.row:
+        btst    d1,d2
+        beq.s   .top
+        addq.w  #MENU_GAP,d0
+.top:
+        move.b  d0,(a0)+
+        add.w   d3,d0
+        addq.w  #1,d1
+        cmp.b   MENU_COUNT(a6),d1
+        blo.s   .row
+        addq.w  #MENU_MARGIN,d0
+        moveq   #0,d1
+        move.w  WIN_RECT+RECT_H(a6),d1
+        sub.w   d0,d1
+        bcc.s   .fits
+        moveq   #MENU_COMPACT,d3
+        bra.s   .layout
+.fits:
+        move.b  d3,MENU_STEP(a6)
+        move.b  d0,MENU_HEIGHT(a6)
+        divu    #CHAR_H,d1
+        cmp.w   d5,d1
+        bls.s   .place
+        move.w  d5,d1
+.place:
+        move.w  d1,POPUP_ROW(a6)
+        st      MENU_PAINTED(a6)
+        st      MENU_HOT(a6)
+        bsr.s   menu_pointer
+        move.l  (sp)+,d5
+        rts
+
+; Bit n inserts a rule above command n. Only existing rows are measured.
+.groups:
+        dc.b    %100,%1010,%10100,%100,0,0,0     ; many, empty, folder, sidebar
+        even
+
+;------------------------------------------------------------------------------
+; menu_pointer
+; Input: A6 menu and latest absolute pointer position. Output: D5.W command
+; index, -1 for a gap or disabled command, -2 outside. Updates MENU_HOT and
+; requests a repaint only on transitions. Modifies D0-D3, D5, A0 and CCR.
+;------------------------------------------------------------------------------
+menu_pointer:
+        moveq   #-2,d5
+        move.w  POPUP_COL(a6),d0
+        mulu    #CHAR_W,d0
+        add.w   WIN_RECT+RECT_X(a6),d0
+        move.w  POINTER_POS(a6),d1
+        sub.w   d0,d1
+        cmpi.w  #MENU_WIDTH,d1
+        bhs.s   .clear
+        move.w  POPUP_ROW(a6),d0
+        mulu    #CHAR_H,d0
+        add.w   WIN_RECT+RECT_Y(a6),d0
+        move.w  POINTER_POS+2(a6),d2
+        sub.w   d0,d2
+        moveq   #0,d0
+        move.b  MENU_HEIGHT(a6),d0
+        cmp.w   d0,d2
+        bhs.s   .clear
+        subi.w  #FRAME_WIDTH,d1
+        cmpi.w  #MENU_INNER,d1
+        bhs.s   .gap
+        lea     MENU_TOPS(a6),a0
+        moveq   #0,d5
+.find:
+        move.b  d2,d1
+        sub.b   (a0)+,d1
+        bcs.s   .gap
+        cmp.b   MENU_STEP(a6),d1
+        blo.s   .found
+        addq.w  #1,d5
+        cmp.b   MENU_COUNT(a6),d5
+        blo.s   .find
+.gap:
+        moveq   #-1,d5
+.clear:
+        moveq   #-1,d0
+        bra.s   .set
+.found:
+        btst    d5,MENU_DISABLED(a6)
+        bne.s   .gap
+        move.w  d5,d0
+.set:
+        cmp.b   MENU_HOT(a6),d0
+        beq.s   .done
+        move.b  d0,MENU_HOT(a6)
+        bset    #DRAW_MENU_BIT,DRAW_PENDING(a6)
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; menu_draw
+; Input: D4.W top row, D6.W left column, A6 prepared menu. Output: frame,
+; rules, labels and current highlight. Modifies D0-D5, D7, A0-A1,
+; TEXT_BUFFER, DRAW_ERROR and CCR. Only full repaints draw the frame.
+;------------------------------------------------------------------------------
+menu_draw:
+        moveq   #0,d5
+        moveq   #0,d0
+        moveq   #INK_GREEN,d1
+        move.w  #MENU_WIDTH,d2
+        moveq   #0,d3
+        move.b  MENU_HEIGHT(a6),d3
+        bsr     dialog_block
+        moveq   #FRAME_WIDTH,d5
+        moveq   #FRAME_WIDTH,d0
+        moveq   #INK_BLACK,d1
+        move.w  #MENU_INNER,d2
+        moveq   #0,d3
+        move.b  MENU_HEIGHT(a6),d3
+        subq.w  #2*FRAME_WIDTH,d3
+        bsr     dialog_block
+        moveq   #0,d7
+.next:
+        move.w  MENU_GROUPS(a6),d0
+        btst    d7,d0
+        beq.s   .label
+        lea     MENU_TOPS(a6),a0
+        moveq   #0,d5
+        move.b  (a0,d7.w),d5
+        subq.w  #MENU_GAP/2,d5
+        moveq   #CHAR_W,d0
+        moveq   #INK_GREEN,d1
+        move.w  #MENU_WIDTH-2*CHAR_W,d2
+        moveq   #1,d3
+        bsr     dialog_block
+.label:
+        bsr     menu_draw_row
+        addq.w  #1,d7
+        cmp.b   MENU_COUNT(a6),d7
+        blo.s   .next
+        move.b  MENU_HOT(a6),MENU_PAINTED(a6)
+        rts
+
+;------------------------------------------------------------------------------
+; menu_update
+; Input: A6 menu with pending hover change. Output: restore the previous
+; row and highlight the new row, leaving the browser and dividers intact.
+; Modifies D0-D3, A0-A1, TEXT_BUFFER, DRAW_ERROR and CCR. A locked console
+; retries the same pair using the last successful highlight.
+;------------------------------------------------------------------------------
+menu_update:
+        movem.l d4-d7,-(sp)
+        move.w  POPUP_ROW(a6),d4
+        move.w  POPUP_COL(a6),d6
+        moveq   #0,d7
+        move.b  MENU_PAINTED(a6),d7
+        cmp.b   MENU_HOT(a6),d7
+        beq.s   .done
+        tst.b   d7
+        bmi.s   .new
+        bsr.s   menu_draw_row
+.new:
+        move.b  MENU_HOT(a6),d7
+        bmi.s   .record
+        bsr.s   menu_draw_row
+.record:
+        tst.l   DRAW_ERROR(a6)
+        bne.s   .done
+        move.b  d7,MENU_PAINTED(a6)
+.done:
+        movem.l (sp)+,d4-d7
+        rts
+
+;------------------------------------------------------------------------------
+; menu_draw_row
+; Input: D4.W top row, D6.W left column, D7.W command index, A6 state.
+; Output: full padded target with vertically centered text. Modifies D0-D3,
+; D5, A0-A1, TEXT_BUFFER, DRAW_ERROR and CCR. Resolve dynamic labels last
+; because the block trap also uses TEXT_BUFFER for its rectangle.
+;------------------------------------------------------------------------------
+menu_draw_row:
+        lea     MENU_TOPS(a6),a0
+        moveq   #0,d5
+        move.b  (a0,d7.w),d5
+        moveq   #INK_BLACK,d1
+        cmp.b   MENU_HOT(a6),d7
+        bne.s   .fill
+        moveq   #INK_GREEN,d1
+.fill:
+        moveq   #FRAME_WIDTH,d0
+        move.w  #MENU_INNER,d2
+        moveq   #0,d3
+        move.b  MENU_STEP(a6),d3
+        bsr     dialog_block
+        cmp.b   MENU_HOT(a6),d7
+        bne.s   .normal
+        bsr     dialog_inverse
+        bra.s   .text
+.normal:
+        bsr     dialog_white
+        tst.w   d7
+        bne.s   .text
+        cmpi.b  #POP_MENU_DIRECTORY,POPUP_KIND(a6)
+        beq.s   .accent
+        cmpi.b  #POP_MENU_ONE,POPUP_KIND(a6)
+        bne.s   .text
+        ; An explicit Menu association can leave Run first without
+        ; making it the double-click action.
+        cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
+        beq.s   .text
+.accent:
+        moveq   #INK_GREEN,d1
+        bsr     window_ink
+.text:
+        bsr.s   menu_label
+        move.w  d6,d1
+        addq.w  #BUTTON_LEFT,d1
+        mulu    #CHAR_W,d1
+        move.w  d4,d2
+        mulu    #CHAR_H,d2
+        add.w   d5,d2
+        moveq   #0,d0
+        move.b  MENU_STEP(a6),d0
+        subi.w  #CHAR_H,d0
+        lsr.w   #1,d0
+        add.w   d0,d2
+        move.w  (a1)+,d3
+        moveq   #IOW_SPIX,d0
+        bra     window_write_at
+
+;------------------------------------------------------------------------------
+; menu_item_command
+; Input: D0.B menu kind (single file, directory or multiple selection),
+; D1.W validated command index, A6 state. Output: D0.L command ID.
+; Modifies D0, A0 and CCR. Painting and dispatch use the same ordered list.
+;------------------------------------------------------------------------------
+menu_item_command:
+        lea     FILE_MENU_ITEMS(a6),a0
+        cmpi.b  #POP_MENU_ONE,d0
+        beq.s   .read
+        lea     .many(pc),a0
+        cmpi.b  #POP_MENU_MANY,d0
+        beq.s   .read
+        lea     .folder(pc),a0
+.read:
+        moveq   #0,d0
+        move.b  (a0,d1.w),d0
+        rts
+.many:
+        dc.b    FILE_CUT,FILE_COPY,FILE_DELETE
+.folder:
+        dc.b    FOLDER_OPEN,FOLDER_FAVORITE,FILE_CUT,FILE_COPY
+        dc.b    FILE_RENAME,FILE_DELETE
+.end:
+        even
+MENU_MANY_COUNT   equ   .folder-.many
+MENU_FOLDER_COUNT equ   .end-.folder
+
+;------------------------------------------------------------------------------
+; menu_label
+; Input: D7.W command index, A6 state. Output: A1 borrowed counted label
+; valid until the next use of TEXT_BUFFER. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+menu_label:
+        moveq   #0,d0
+        move.b  POPUP_KIND(a6),d0
+        cmpi.b  #POP_MENU_EMPTY,d0
+        beq.s   .fixed
+        cmpi.b  #POP_MENU_DIRECTORY,d0
+        bhi.s   .fixed
+        move.w  d7,d1
+        bsr.s   menu_item_command
+        lea     .open(pc),a1
+        cmpi.b  #FOLDER_OPEN,d0
+        beq.s   .done
+        lea     add_favorite_label(pc),a1
+        cmpi.b  #FOLDER_FAVORITE,d0
+        beq.s   .done
+        bra     file_menu_label
+.fixed:
+        lea     unavailable_label(pc),a1
+        btst    d7,MENU_DISABLED(a6)
+        bne.s   .done
+        lea     paste_label(pc),a1
+        move.w  d7,d1
+        addq.w  #1,d1
+        cmp.b   CLIP_PASTE_ROW(a6),d1
+        beq.s   .done
+        cmpi.b  #POP_MENU_DEVICE,d0
+        beq.s   .device
+        cmpi.b  #POP_MENU_DEVICES,d0
+        beq.s   .visibility
+        lea     add_favorite_label(pc),a1
+        cmpi.b  #POP_MENU_FAVORITES,d0
+        beq.s   .done
+        lea     .empty(pc),a1
+        cmpi.b  #POP_MENU_EMPTY,d0
+        beq.s   .lookup
+        lea     .favorite(pc),a1
+.lookup:
+        move.w  d7,d1
+        add.w   d1,d1
+        adda.w  (a1,d1.w),a1
+.done:
+        rts
+.device:
+        move.w  SIDEBAR_TARGET(a6),d0
+        bsr     device_at
+        bsr     sidebar_hidden
+        lea     hide_device_label(pc),a1
+        move.l  a0,d1
+        beq.s   .done
+        lea     show_device_label(pc),a1
+        rts
+.visibility:
+        lea     show_hidden_label(pc),a1
+        tst.b   SHOW_HIDDEN(a6)
+        beq.s   .done
+        lea     hide_hidden_label(pc),a1
+        rts
+.open:  dc.w    4
+        dc.b    'Open'
+.empty:
+        dc.w    folder_label-.empty,select_label-.empty,refresh_label-.empty
+        dc.w    add_favorite_label-.empty
+.favorite:
+        dc.w    favorite_rename_label-.favorite,favorite_remove_label-.favorite
+        dc.w    favorite_up_label-.favorite,favorite_down_label-.favorite
+
+;------------------------------------------------------------------------------
+; menu_capture
+; Input: A6 prepared menu, before the opening paint. Output: D0.L zero or
+; an error restoring the original outline. Modifies D0-D3, A0-A1 and CCR.
+; Keep the display hit area for the entire menu so crossing WIN_RECT never
+; changes the outline. PE owns the save area. popup_event restores the
+; normal outline before dispatch, and channel close releases it on exit.
+;------------------------------------------------------------------------------
+menu_capture:
+        bsr     window_read_limits
+        tst.l   d0
+        bne.s   .cancel
+        lea     WIN_LIMITS(a6),a1
+        bsr     window_outline
+        tst.l   d0
+        beq.s   .done
+.cancel:
+        ; Do not accept commands if the display cannot be captured.
+        clr.b   POPUP_KIND(a6)
+        move.l  d0,STATUS_CODE(a6)
+        move.b  #STATUS_SCAN_ERR,STATUS_KIND(a6)
+        bra     window_define
+.done:
+        rts

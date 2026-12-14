@@ -392,6 +392,7 @@ thing_entry:
         include "qlfiles_navigation.inc"
         include "qlfiles_sidebar.inc"
         include "qlfiles_popup.inc"
+        include "qlfiles_menu.inc"
         include "qlfiles_config.inc"
         include "qlfiles_json.inc"
         include "qlfiles_clipboard.inc"
