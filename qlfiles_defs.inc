@@ -149,8 +149,12 @@ FILE_ASK        equ     3
 FILE_RUN        equ     4
 FILE_PARAMS     equ     5
 FILE_INFO       equ     6
-FILE_OPEN       equ     7
-FILE_WITH       equ     8
+FILE_WITH       equ     7
+FILE_CUT        equ     8
+FILE_COPY       equ     9
+FILE_RENAME     equ     10
+FILE_DELETE     equ     11
+FILE_OPEN       equ     12                      ; dynamic label supplied by file_menu_label
 
 ; Growable arrays. Each descriptor owns its allocation if VEC_DATA is nonzero.
 ; Capacity and count are unsigned words. Counts are widened before addition.
@@ -364,9 +368,9 @@ SELECT_NAME     equ     FILE_SIZE_CHARS+2      ; counted display name when one r
 TRANSFER_LIMIT_PATH equ SELECT_NAME+2+NAME_MAX ; PATH_SIZE, first blocked child per item
 TRANSFER_LIMIT_REPORTS equ TRANSFER_LIMIT_PATH+PATH_SIZE ; LIST_SIZE, owned report details
 FILE_MENU_COUNT equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE
-FILE_MENU_ITEMS equ     FILE_MENU_COUNT+1       ; up to seven single-file commands
-FILE_DEFAULT    equ     FILE_MENU_ITEMS+7
-FILE_VIEWER     equ     FILE_DEFAULT+2          ; resolved path/template pair or zero
+FILE_MENU_ITEMS equ     FILE_MENU_COUNT+1       ; up to ten single-file commands
+FILE_DEFAULT    equ     FILE_MENU_ITEMS+10      ; byte resolved double-click action
+FILE_VIEWER     equ     FILE_DEFAULT+1          ; resolved path/template pair or zero
 FILE_EDITOR     equ     FILE_VIEWER+4
 FILE_MATCH      equ     FILE_EDITOR+4           ; winning name rule or zero
 

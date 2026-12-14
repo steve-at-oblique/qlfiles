@@ -56,7 +56,6 @@ WITH_FIELD_STEP equ     2
 WITH_PROGRAM_ROW equ    4
 WITH_ARGS_ROW   equ     WITH_PROGRAM_ROW+WITH_FIELD_STEP
 WITH_EDIT_COLS  equ     APPS_EDIT_COLS-10       ; right controls and two-column gap
-FILE_MENU_FIRST equ     4                       ; follows Rename, Delete, Cut and Copy
 BUTTON_LEFT     equ     2
 BUTTON_RIGHT    equ     24
 BUTTON_WIDTH    equ     10
@@ -131,13 +130,13 @@ popup_position_menu:
 popup_menu_rows:
         moveq   #0,d0
         move.b  POPUP_KIND(a6),d0
-        lea     menu_heights-1(pc),a0
-        move.b  (a0,d0.w),d0
-        cmpi.b  #POP_MENU_ONE,POPUP_KIND(a6)
-        bne.s   .paste_row
-        add.b   FILE_MENU_COUNT(a6),d0
+        cmpi.b  #POP_MENU_ONE,d0
+        bne.s   .fixed
+        move.b  FILE_MENU_COUNT(a6),d0
         rts
-.paste_row:
+.fixed:
+        lea     menu_heights-POP_MENU_MANY(pc),a0
+        move.b  (a0,d0.w),d0
         tst.b   CLIP_PASTE_ROW(a6)
         beq.s   .check_empty
         addq.w  #1,d0
@@ -151,7 +150,7 @@ popup_menu_rows:
         rts
 
 menu_heights:
-        dc.b    FILE_MENU_FIRST,3,4,5,4,1,1,1
+        dc.b    3,4,5,4,1,1,1
         even
 
 ;------------------------------------------------------------------------------
@@ -327,14 +326,22 @@ popup_event:
         cmp.w   d1,d5
         beq     .paste
         cmpi.w  #POP_MENU_EMPTY,d7
-        beq.s   .empty_action
+        beq     .empty_action
         cmpi.w  #POP_MENU_DIRECTORY,d7
         bhi     .sidebar_action
         cmpi.w  #POP_MENU_ONE,d7
         bne.s   .item_actions
-        cmpi.w  #FILE_MENU_FIRST,d5
-        bhs     .file_action
-        moveq   #FILE_MENU_FIRST,d0
+        lea     FILE_MENU_ITEMS(a6),a0
+        move.b  (a0,d5.w),d0
+        cmpi.b  #FILE_RENAME,d0
+        beq.s   .rename
+        cmpi.b  #FILE_DELETE,d0
+        beq.s   .confirm
+        cmpi.b  #FILE_CUT,d0
+        beq     .cut_selection
+        cmpi.b  #FILE_COPY,d0
+        beq     .copy_selection
+        bra     .file_action
 .item_actions:
         subq.w  #2,d0
         cmp.w   d0,d5
@@ -568,6 +575,7 @@ popup_event:
 .capture:
         cmp.w   d0,d5
         bne.s   .copy_selection
+.cut_selection:
         moveq   #CLIP_CUT,d0
         bra.s   .capture_selection
 .copy_selection:
@@ -698,6 +706,11 @@ popup_draw:
         move.w  d0,d5
         moveq   #MENU_COLS,d3
         bsr     popup_background
+        cmpi.w  #POP_MENU_ONE,d7
+        bne.s   .other_menu
+        bsr     file_menu_draw
+        bra     .done
+.other_menu:
         cmpi.w  #POP_MENU_EMPTY,d7
         beq.s   .empty
         cmpi.w  #POP_MENU_MANY,d7
@@ -722,9 +735,6 @@ popup_draw:
         addq.w  #1,d4
         lea     copy_label(pc),a1
         bsr     popup_line
-        cmpi.w  #POP_MENU_ONE,d7
-        bne     .done
-        bsr     file_menu_draw
         bra     .done
 .empty:
         lea     folder_label(pc),a1

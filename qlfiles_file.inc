@@ -39,31 +39,39 @@ file_activate:
 ; file_menu_prepare
 ; Input: A2 single selected file, A6 state. Output: available commands in
 ; display order. Drawing and clicking share this list. Modifies D0-D3,
-; A0-A1 and CCR. Seven actions plus four management rows fit MIN_ROWS.
+; A0-A1 and CCR. The last five commands stay together for every file.
 ;------------------------------------------------------------------------------
 file_menu_prepare:
         move.b  ROW_TYPE(a2),d0
         bsr     association_resolve
         lea     FILE_MENU_ITEMS(a6),a0
+        ; Only View and Edit need a named shortcut. Run already has its
+        ; own command, and Menu leaves the choice to the user.
+        cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
+        bhs.s   .kind
+        move.b  #FILE_OPEN,(a0)+
+.kind:
         cmpi.b  #TYPE_EXEC,ROW_TYPE(a2)
-        bne.s   .properties
+        bne.s   .with
         move.b  #FILE_RUN,(a0)+
         move.b  #FILE_PARAMS,(a0)+
-.properties:
-        move.b  #FILE_INFO,(a0)+
-        cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
-        beq.s   .with
-        move.b  #FILE_OPEN,(a0)+
+        bra.s   .roles
 .with:
         move.b  #FILE_WITH,(a0)+
+.roles:
         tst.l   FILE_VIEWER(a6)
         beq.s   .editor
         move.b  #FILE_VIEW,(a0)+
 .editor:
         tst.l   FILE_EDITOR(a6)
-        beq.s   .done
+        beq.s   .manage
         move.b  #FILE_EDIT,(a0)+
-.done:
+.manage:
+        move.b  #FILE_CUT,(a0)+
+        move.b  #FILE_COPY,(a0)+
+        move.b  #FILE_RENAME,(a0)+
+        move.b  #FILE_DELETE,(a0)+
+        move.b  #FILE_INFO,(a0)+
         lea     FILE_MENU_ITEMS(a6),a1
         suba.l  a1,a0
         move.l  a0,d0
@@ -72,15 +80,15 @@ file_menu_prepare:
 
 ;------------------------------------------------------------------------------
 ; file_menu_action / file_default_action / file_dispatch
-; Input: D5.W menu row (Menu), A6 resolved selection and ACTION_PATH
+; Input: D0.B file command (Menu), A6 resolved selection and ACTION_PATH
 ; (Default) or D0.B resolved command (Dispatch). Menu also builds the
 ; physical path. Modifies D0-D3, A0-A1 and CCR, plus D4/A2 for Menu.
 ;------------------------------------------------------------------------------
 file_menu_action:
+        move.w  d0,-(sp)
         bsr     selection_selected_row
         bsr     action_row_path
-        lea     FILE_MENU_ITEMS-FILE_MENU_FIRST(a6),a0
-        move.b  (a0,d5.w),d0
+        move.w  (sp)+,d0
         cmpi.b  #FILE_INFO,d0
         beq     file_properties
         cmpi.b  #FILE_WITH,d0
@@ -100,13 +108,23 @@ file_default_action:
 file_dispatch:
         cmpi.b  #FILE_RUN,d0
         beq.s   file_run_empty
-        movea.l FILE_VIEWER(a6),a0
-        cmpi.b  #FILE_VIEW,d0
-        beq.s   .launch
-        movea.l FILE_EDITOR(a6),a0
-.launch:
+        bsr.s   file_role_program
         bsr     association_launch
         bra.s   file_launch_result
+
+;------------------------------------------------------------------------------
+; file_role_program
+; Input: D0.B resolved View or Edit command, A6 state. Output: A0 points to
+; the selected path and template. Modifies A0 and CCR. The label and the
+; launcher must use the same role, including an inherited fallback.
+;------------------------------------------------------------------------------
+file_role_program:
+        movea.l FILE_VIEWER(a6),a0
+        cmpi.b  #FILE_VIEW,d0
+        beq.s   .done
+        movea.l FILE_EDITOR(a6),a0
+.done:
+        rts
 
 ;------------------------------------------------------------------------------
 ; file_run_empty / file_run_params / file_run
@@ -337,9 +355,8 @@ file_properties:
 
 ;------------------------------------------------------------------------------
 ; file_menu_draw
-; Input: D4.W screen row, D6.W popup column, A6 state. Menu starts at the
-; last management action. Output: draws the file actions. Modifies D0-D5,
-; A0-A1 and CCR.
+; Input: D4.W first row, D6.W popup column, A6 prepared commands.
+; Output: draws the single-file menu. Modifies D0-D5, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 file_menu_draw:
         moveq   #0,d5
@@ -347,13 +364,86 @@ file_menu_draw:
         lea     FILE_MENU_ITEMS(a6),a0
         moveq   #0,d0
         move.b  (a0,d5.w),d0
-        bsr     association_action_name
-        addq.w  #1,d4
+        bsr.s   file_menu_label
         bsr     popup_line
+        addq.w  #1,d4
         addq.w  #1,d5
         cmp.b   FILE_MENU_COUNT(a6),d5
         blo.s   .next
         rts
+
+;------------------------------------------------------------------------------
+; file_menu_label
+; Input: D0.W available command, A6 resolved file. Output: A1 counted label
+; borrowed until the next TEXT_BUFFER use. Modifies D0-D3, A0-A1 and CCR.
+; QL directory boundaries are ambiguous without opening the device. Use
+; the last name component before an optional _exe for display only. Keep
+; the complete path and original case for launching and Properties.
+;------------------------------------------------------------------------------
+file_menu_label:
+        cmpi.w  #FILE_OPEN,d0
+        bne     association_action_name
+        movem.l d4/a2,-(sp)
+        move.b  FILE_DEFAULT(a6),d0
+        bsr     file_role_program
+        bsr     navigation_prefix
+        move.w  (a0)+,d4
+        sub.w   d0,d4
+        lea     (a0,d0.w),a2                  ; validated nonempty device-relative name
+        cmpi.w  #4,d4
+        bls.s   .component
+        lea     -4(a2,d4.w),a0
+        lea     .exe(pc),a1
+        moveq   #4,d1
+        bsr     name_prefix_equal
+        tst.l   d0
+        bne.s   .component
+        subq.w  #4,d4
+.component:
+        move.w  d4,d0
+        subq.w  #1,d0                         ; keep at least one byte
+.scan:
+        beq.s   .found
+        cmpi.b  #'_',-1(a2,d0.w)
+        beq.s   .found
+        subq.w  #1,d0
+        bra.s   .scan
+.found:
+        adda.w  d0,a2
+        sub.w   d0,d4
+        lea     .view(pc),a0
+        cmpi.b  #FILE_EDIT,FILE_DEFAULT(a6)
+        bne.s   .prefix
+        lea     .edit(pc),a0
+.prefix:
+        lea     TEXT_BUFFER+2(a6),a1
+        moveq   #.edit-.view,d0
+        bsr     bytes_copy
+        movea.l a2,a0
+        movea.l a1,a2
+        move.w  d4,d0
+        moveq   #MENU_COLS-BUTTON_LEFT-1-(.edit-.view),d1
+        bsr     format_name
+        addi.w  #.edit-.view,d0
+        move.w  d0,TEXT_BUFFER(a6)
+.upper:
+        move.b  (a2),d0
+        cmpi.b  #'a',d0
+        blo.s   .next
+        cmpi.b  #'z',d0
+        bhi.s   .next
+        subi.b  #32,(a2)
+.next:
+        addq.l  #1,a2
+        cmpa.l  a1,a2
+        blo.s   .upper
+        lea     TEXT_BUFFER(a6),a1
+        movem.l (sp)+,d4/a2
+        rts
+.exe:   dc.b    '_exe'
+.view:  dc.b    'View With '
+.edit:  dc.b    'Edit With '
+        even
 
 PROPERTY_PATH_COL equ   FORM_COLS-BUTTON_LEFT-PATH_MAX
 PROPERTY_INFO_COL equ   11                      ; leaves room for Modified

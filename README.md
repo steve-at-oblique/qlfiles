@@ -36,8 +36,9 @@ You can also use `EX` directly from the following emulator host drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
-after the 30-byte header. Specify `16484` bytes of dataspace for QL Files
-1.5.0 through 1.5.4, `11516` for 1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
+after the 30-byte header. Specify `16486` bytes of dataspace for QL Files
+1.5.6, `16488` for 1.5.5, `16484` for 1.5.0 through 1.5.4, `11516` for
+1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
 
 The title bar shows the installed version.
 
@@ -268,12 +269,24 @@ the same rule, reopen **[Apps]** to review the current settings.
 
 ### Open a file with a different program
 
-Right-click one file to choose **View** or **Edit** when configured.
-**Open** performs the default action. Double-clicking a file with no
-default action shows its menu.
+When a file opens in a viewer or editor by double-click, the first item
+in its right-click menu names the program, for example **Edit With QLVI**
+or **View With QLCAT**.
 
-Choose **Open With...** and start typing the program path. The caret starts
-in **Program**. Press Tab to move to **Args**, or leave it blank to pass the
+The menu uses the last part of the program path after the final underscore,
+ignoring a trailing `_exe`. Long names end in dots. For names that contain
+underscores, check **Properties** for the full program path.
+
+Data files offer **Open With...**. Executables offer **Run** and
+**Run with Parameters...** instead. You can assign a viewer or editor
+to executables using a `#1` rule in **[Apps]**.
+
+**View** and **Edit** follow when configured. Both remain available even
+when one is the double-click action. The last five commands are **Cut**,
+**Copy**, **Rename**, **Delete** and **Properties**.
+
+For a data file, choose **Open With...** and type the path in **Program**.
+Press Tab to move to **Args**, or leave it blank to pass the
 full path shown beside **File**. Click **[Next]** to cycle through saved
 programs and their arguments. **[Clear]** empties both fields and returns
 the caret to **Program**.
