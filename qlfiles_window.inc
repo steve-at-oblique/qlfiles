@@ -1066,9 +1066,7 @@ window_event:
         bsr     selection_click
         andi.w  #3<<8,d6
         bne     .continue
-        cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
-        bne     .continue
-        ; Two ordinary left strokes on one directory within the PE timeout.
+        ; Two ordinary left strokes on one row within the PE timeout.
         cmp.l   d7,d4
         beq.s   .activate_row
         move.l  d4,CLICK_ROW(a6)
@@ -1080,7 +1078,7 @@ window_event:
         bsr     selection_clear
         bra     .continue
 .activate_row:
-        bsr     app_enter
+        bsr     file_activate
         bra     .continue
 .favorite_scroll:
         moveq   #DRAG_FAVORITES,d3

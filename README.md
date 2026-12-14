@@ -2,7 +2,8 @@
 
 QL Files is a graphical file manager for the Sinclair QL. Browse drives,
 navigate through folders, and pin frequently used locations in Favorites.
-Copy and move files and folders between drives and QL Files windows.
+Copy and move files and folders between drives and QL Files windows,
+run QDOS programs, and inspect file properties.
 The listing shows filename, size in bytes, and modified date and time, with
 folders grouped before files. The default window is 640 × 480 pixels where
 the display allows it.
@@ -34,15 +35,15 @@ You can also use `EX` directly from the following emulator host drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
 If you need to create a native executable with `SEXEC`, use the program bytes
-after the 30-byte header and specify `11428` bytes of dataspace for QL Files
-1.0.0 through 1.3.4.
+after the 30-byte header. Specify `11516` bytes of dataspace for QL Files
+1.4.0 or `11428` bytes for versions 1.0.0 through 1.3.4.
 
 The title bar shows the installed version.
 
 ### Skip devices during startup and refresh
 
-QL Files 1.3.4 skips network stations `N1_` through `N8_` and `I1_` through
-`I8_` during startup and refresh. This applies to any driver named exactly
+Starting with QL Files 1.3.4, startup and refresh skip network stations
+`N1_` through `N8_` and `I1_` through `I8_`. This applies to any driver named exactly
 `N` or `I`. Longer names such as `NFA` are unaffected.
 
 QL Files also skips SERNET, PTH and SUB even if you rename those drivers.
@@ -189,6 +190,21 @@ device error. Pick a device or Favorite to load the first listing. Discovery
 shows RAM disks with an initialized medium recorded by SMSQ/E. SMSQmulator's
 NFA driver can reject some nested host directories with literal underscores.
 
+## Run programs and inspect files
+
+- Double-click a QDOS executable to run it with no parameters. You can also
+  right-click the file and choose **Run**. QL Files identifies executables
+  by QDOS file type 1.
+- Choose **Run with Parameters...** to enter up to 127 characters. Use Left
+  and Right to move through the field. Click **Run** or press Return to
+  start the program. An empty field is allowed. Leading and trailing spaces,
+  quotes, and letter case are passed through as entered.
+- Programs run as separate jobs with no inherited channels. You can continue
+  browsing or close QL Files while a launched program runs.
+- Right-click a single file and choose **Properties** to see its full path,
+  size in bytes, QDOS type, default action, available timestamps, and
+  dataspace for executables. Double-clicking other files opens their menu.
+
 ## Copy and move files and folders
 
 1. Select one or more items, right-click the selection, and choose **Copy**
@@ -232,9 +248,10 @@ the source is kept. A file and a folder sharing a name cannot replace each other
 
 ## Error messages
 
-Paste, Delete, Rename, and New Folder show errors in a dialog. Navigation, device
-refresh, and settings errors appear in the status bar. The app displays
-these messages for common QDOS errors and shows the code for other errors.
+Paste, Delete, Rename, New Folder, Run, and Properties show errors in a
+dialog. Navigation, device refresh, and settings errors appear in the status
+bar. The app displays these messages for common QDOS errors and shows the
+code for other errors.
 
 | Message | QDOS code |
 | --- | --- |

@@ -11,7 +11,9 @@
 ;==============================================================================
 
 ; SMSQ/E traps and QDOS return values.
+SMS_CRJB        equ     $01                     ; trap #1
 SMS_FRJB        equ     $05                     ; trap #1
+SMS_ACJB        equ     $0a
 SMS_HDOP        equ     $11
 SMS_ACHP        equ     $18
 SMS_RCHP        equ     $19
@@ -36,6 +38,7 @@ IOW_BLOK        equ     $2e
 IOF_FLUSH       equ     $41
 IOF_SHDR        equ     $46
 IOF_RHDR        equ     $47
+IOF_LOAD        equ     $48
 IOF_RNAM        equ     $4a
 IOF_DATE        equ     $4c
 IOF_MKDR        equ     $4d
@@ -78,6 +81,7 @@ TRANSFER_TYPE   equ     $80000004
 TRANSFER_PROTECTED equ  $80000005
 TRANSFER_HEADER equ     $80000006
 TRANSFER_PATH_LIMIT equ $80000007
+FILE_NOT_EXEC   equ     $80000008
 TRANSFER_SKIPPED equ    1
 TRANSFER_CANCEL equ     2
 
@@ -132,6 +136,7 @@ HDR_DATE        equ     52                      ; long seconds since 1961-01-01
 HDR_VERSION     equ     56
 HDR_BACKUP      equ     60
 HDR_SIZE        equ     64
+TYPE_EXEC       equ     1
 TYPE_DIR        equ     $ff
 DIR_BUFFER_SIZE equ     8*HDR_SIZE
 
@@ -267,9 +272,11 @@ LIST_STALE      equ     POPUP_KIND+1            ; byte: operation succeeded but 
 POPUP_COL       equ     LIST_STALE+1            ; word popup origin in character cells
 POPUP_ROW       equ     POPUP_COL+2
 EDIT_NAME       equ     POPUP_ROW+2              ; counted editable leaf name
-EDIT_LIMIT      equ     EDIT_NAME+PATH_SIZE    ; word available name bytes in current path
-EDIT_CURSOR     equ     EDIT_LIMIT+2            ; word insertion point, 0 through name length
-ACTION_PATH     equ     EDIT_CURSOR+2           ; PATH_SIZE, source or new folder
+PARAM_MAX       equ     127
+EDIT_LIMIT      equ     EDIT_NAME+2+PARAM_MAX+1  ; word maximum bytes for the active field
+EDIT_CURSOR     equ     EDIT_LIMIT+2             ; word insertion point, 0 through string length
+EDIT_FIRST      equ     EDIT_CURSOR+2           ; word first visible byte of the edit field
+ACTION_PATH     equ     EDIT_FIRST+2             ; PATH_SIZE, target of a file action
 RENAME_PATH     equ     ACTION_PATH+PATH_SIZE   ; PATH_SIZE
 FAIL_LIST       equ     RENAME_PATH+PATH_SIZE   ; LIST_SIZE, old rows owned during report
 FAIL_COUNT      equ     FAIL_LIST+LIST_SIZE     ; long count of failed deletes
@@ -343,6 +350,7 @@ FILE_SIZE_CHARS equ     TRANSFER_STOP+2        ; word formatted maximum for curr
 SELECT_NAME     equ     FILE_SIZE_CHARS+2      ; counted display name when one row is selected
 TRANSFER_LIMIT_PATH equ SELECT_NAME+2+NAME_MAX ; PATH_SIZE, first blocked child per item
 TRANSFER_LIMIT_REPORTS equ TRANSFER_LIMIT_PATH+PATH_SIZE ; LIST_SIZE, owned report details
-APP_STATE       equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE
+FILE_MENU_EXEC  equ     TRANSFER_LIMIT_REPORTS+LIST_SIZE ; byte: executable actions visible
+APP_STATE       equ     FILE_MENU_EXEC+2
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

@@ -30,14 +30,22 @@ POP_RENAME_ERROR equ    16
 POP_FOLDER_ERROR equ    17
 POP_TRANSFER_COLLISION equ 18
 POP_TRANSFER_REPORT equ 19
+POP_RUN_PARAMS  equ     20
+POP_PROPERTIES  equ     21
+POP_RUN_ERROR   equ     22
+POP_PROPERTIES_ERROR equ 23
 
-MENU_COLS       equ     21
+MENU_COLS       equ     25
 DIALOG_COLS     equ     44
 LOCATION_DIALOG_COLS equ PATH_MAX+5
 DIALOG_ROWS     equ     6
 DIALOG_BUTTONS  equ     4
 EDIT_ROW        equ     2
 EDIT_COLS       equ     NAME_MAX+1               ; one extra cell for the end caret
+PARAM_EDIT_COLS equ     LOCATION_DIALOG_COLS-4
+PROPERTIES_ROWS equ     11
+PROPERTIES_BUTTON equ   9
+FILE_MENU_FIRST equ     4                       ; follows Rename, Delete, Cut and Copy
 BUTTON_LEFT     equ     2
 BUTTON_RIGHT    equ     24
 BUTTON_WIDTH    equ     10
@@ -63,6 +71,8 @@ popup_menu:
         moveq   #POP_MENU_ONE,d2
         cmpi.l  #1,SELECT_COUNT(a6)
         bne.s   .many
+        cmpi.b  #TYPE_EXEC,ROW_TYPE(a2)
+        seq     FILE_MENU_EXEC(a6)
         cmpi.b  #TYPE_DIR,ROW_TYPE(a2)
         bne.s   popup_position_menu
         moveq   #POP_MENU_DIRECTORY,d2
@@ -113,6 +123,14 @@ popup_menu_rows:
         move.b  POPUP_KIND(a6),d0
         lea     menu_heights-1(pc),a0
         move.b  (a0,d0.w),d0
+        cmpi.b  #POP_MENU_ONE,POPUP_KIND(a6)
+        bne.s   .paste_row
+        addq.w  #1,d0                          ; Properties
+        tst.b   FILE_MENU_EXEC(a6)
+        beq.s   .done
+        addq.w  #2,d0                          ; Run and Run with Parameters
+        rts
+.paste_row:
         tst.b   CLIP_PASTE_ROW(a6)
         beq.s   .check_empty
         addq.w  #1,d0
@@ -126,7 +144,7 @@ popup_menu_rows:
         rts
 
 menu_heights:
-        dc.b    4,3,4,5,4,1,1,1
+        dc.b    FILE_MENU_FIRST,3,4,5,4,1,1,1
         even
 
 ;------------------------------------------------------------------------------
@@ -136,24 +154,38 @@ menu_heights:
 ;------------------------------------------------------------------------------
 popup_dialog:
         move.b  d0,POPUP_KIND(a6)
+        clr.w   EDIT_FIRST(a6)
         bsr.s   popup_dialog_width
         move.w  WIN_COLS(a6),d0
         sub.w   d3,d0
         lsr.w   #1,d0
         move.w  d0,POPUP_COL(a6)
-        move.w  WIN_ROWS(a6),d0
-        subq.w  #DIALOG_ROWS,d0
+        bsr.s   popup_dialog_rows
+        neg.w   d0
+        add.w   WIN_ROWS(a6),d0
         lsr.w   #1,d0
         move.w  d0,POPUP_ROW(a6)
         st      DRAW_PENDING(a6)
         rts
 
 ;------------------------------------------------------------------------------
-; popup_dialog_width / popup_edit_width
-; Input: A6 state. Output: D3.W dialog or D0.W field width in cells.
+; popup_dialog_rows / popup_dialog_width / popup_edit_width
+; Input: A6 state. Output: dialog height in D0.W, dialog width in D3.W, or
+; field width in D0.W, respectively.
 ; Modifies the output register and CCR. The location holds a full QL path.
 ;------------------------------------------------------------------------------
+popup_dialog_rows:
+        moveq   #DIALOG_ROWS,d0
+        cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
+        bne.s   .done
+        moveq   #PROPERTIES_ROWS,d0
+.done:
+        rts
+
 popup_dialog_width:
+        moveq   #LOCATION_DIALOG_COLS,d3
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        bhs.s   .done
         cmpi.b  #POP_TRANSFER_COLLISION,POPUP_KIND(a6)
         blo.s   .standard
         moveq   #TRANSFER_DIALOG_COLS,d3
@@ -166,6 +198,9 @@ popup_dialog_width:
 .done:
         rts
 popup_edit_width:
+        moveq   #PARAM_EDIT_COLS,d0
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        beq.s   .done
         moveq   #EDIT_COLS,d0
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
         bne.s   .done
@@ -187,7 +222,7 @@ popup_location:
         bsr     bytes_copy
         move.w  #PATH_MAX,EDIT_LIMIT(a6)
         moveq   #POP_LOCATION,d0
-        bra.s   popup_dialog
+        bra     popup_dialog
 
 ;------------------------------------------------------------------------------
 ; popup_event
@@ -198,12 +233,14 @@ popup_event:
         movem.l d4-d7/a2,-(sp)
         moveq   #0,d7
         move.b  POPUP_KIND(a6),d7
+        cmpi.w  #POP_RUN_PARAMS,d7
+        bhs.s   .file_dialog
         cmpi.w  #POP_TRANSFER_COLLISION,d7
         bhs     .transfer_dialog
         cmpi.b  #KEY_ESCAPE,d6
         beq     .dismiss
         cmpi.w  #POP_MENU_LAST,d7
-        bls.s   .menu
+        bls     .menu
         cmpi.w  #POP_RENAME,d7
         blo.s   .dialog_click
         cmpi.w  #POP_FAVORITE_ADD,d7
@@ -221,7 +258,25 @@ popup_event:
         subi.w  #BUTTON_RIGHT-BUTTON_LEFT,d4
         cmpi.w  #BUTTON_WIDTH,d4
         bhs     .done
+        cmpi.w  #POP_RUN_PARAMS,d7
+        beq     .dismiss
         cmpi.w  #POP_RENAME_ERROR,d7
+        blo     .dismiss
+        bra     .done
+.file_dialog:
+        cmpi.b  #KEY_ESCAPE,d6
+        beq     .dismiss
+        cmpi.w  #POP_RUN_PARAMS,d7
+        beq     .name_key
+        cmpi.w  #POP_PROPERTIES,d7
+        bne.s   .dialog_click
+        cmpi.b  #KEY_HIT,d6
+        bne     .done
+        bsr     popup_cell
+        cmpi.w  #PROPERTIES_BUTTON,d5
+        bne     .done
+        subi.w  #BUTTON_LEFT,d4
+        cmpi.w  #BUTTON_WIDTH,d4
         blo     .dismiss
         bra     .done
 .menu:
@@ -248,6 +303,12 @@ popup_event:
         beq.s   .empty_action
         cmpi.w  #POP_MENU_DIRECTORY,d7
         bhi     .sidebar_action
+        cmpi.w  #POP_MENU_ONE,d7
+        bne.s   .item_actions
+        cmpi.w  #FILE_MENU_FIRST,d5
+        bhs     .file_action
+        moveq   #FILE_MENU_FIRST,d0
+.item_actions:
         subq.w  #2,d0
         cmp.w   d0,d5
         bhs     .capture
@@ -276,6 +337,9 @@ popup_event:
 .add_directory:
         bsr     selection_selected_row
         bsr     favorite_prompt_directory
+        bra     .done
+.file_action:
+        bsr     file_menu_action
         bra     .done
 .empty_action:
         cmpi.w  #3,d5
@@ -375,6 +439,7 @@ popup_event:
         bsr     popup_edit_width
         cmp.w   d0,d4
         bhs     .done
+        add.w   EDIT_FIRST(a6),d4
         cmp.w   EDIT_NAME(a6),d4
         bls.s   .place_cursor
         move.w  EDIT_NAME(a6),d4
@@ -398,6 +463,8 @@ popup_event:
         bsr     popup_edit_key
         bra     .done
 .primary:
+        cmpi.w  #POP_RUN_PARAMS,d7
+        beq     .run_params
         cmpi.w  #POP_DELETE,d7
         beq.s   .delete
         cmpi.w  #POP_FAVORITE_ADD,d7
@@ -417,6 +484,9 @@ popup_event:
         cmpi.w  #POP_FAVORITE_NAME,d7
         bhs.s   .save_favorite_name
         bsr     action_named
+        bra     .done
+.run_params:
+        bsr     file_run_params
         bra     .done
 .open_location:
         clr.b   POPUP_KIND(a6)
@@ -607,6 +677,9 @@ popup_draw:
         addq.w  #1,d4
         lea     copy_label(pc),a1
         bsr     popup_line
+        cmpi.w  #POP_MENU_ONE,d7
+        bne     .done
+        bsr     file_menu_draw
         bra     .done
 .empty:
         lea     folder_label(pc),a1
@@ -673,9 +746,12 @@ popup_draw:
         bsr     popup_line
         bra     .done
 .dialog:
-        moveq   #DIALOG_ROWS,d5
+        bsr     popup_dialog_rows
+        move.w  d0,d5
         bsr     popup_dialog_width
         bsr     popup_background
+        cmpi.w  #POP_RUN_PARAMS,d7
+        bhs     .draw_file
         cmpi.w  #POP_TRANSFER_COLLISION,d7
         bhs     .draw_transfer
         addq.w  #1,d4
@@ -804,6 +880,32 @@ popup_draw:
 .draw_transfer:
         bsr     transfer_dialog_draw
         bra.s   .done
+.draw_file:
+        cmpi.w  #POP_PROPERTIES,d7
+        beq.s   .properties
+        addq.w  #1,d4
+        cmpi.w  #POP_RUN_PARAMS,d7
+        bne.s   .file_error
+        lea     params_label(pc),a1
+        bsr     popup_line
+        addq.w  #1,d4
+        bsr     popup_draw_edit
+        lea     run_button(pc),a1
+        bra     .buttons
+.file_error:
+        lea     run_error_label(pc),a1
+        cmpi.w  #POP_RUN_ERROR,d7
+        beq.s   .error_path
+        lea     properties_error_label(pc),a1
+.error_path:
+        bsr     popup_line
+        addq.w  #1,d4
+        bsr     file_path_line
+        move.l  ACTION_ERROR(a6),d0
+        bra     .code
+.properties:
+        bsr     file_properties_draw
+        bra.s   .done
 
 ;------------------------------------------------------------------------------
 ; popup_redraw_edit
@@ -841,6 +943,17 @@ popup_draw_edit:
         addq.w  #BUTTON_LEFT,d2
         mulu    #CHAR_W,d2
         bsr     popup_edit_width
+        subq.w  #1,d0
+        move.w  EDIT_CURSOR(a6),d3
+        cmp.w   EDIT_FIRST(a6),d3
+        blo.s   .field_start
+        sub.w   d0,d3
+        cmp.w   EDIT_FIRST(a6),d3
+        ble.s   .field_width
+.field_start:
+        move.w  d3,EDIT_FIRST(a6)
+.field_width:
+        addq.w  #1,d0
         mulu    #CHAR_W,d0
         move.w  d0,d3
         moveq   #1,d5
@@ -858,10 +971,14 @@ popup_draw_edit:
         moveq   #INK_BLACK,d1
         bsr     window_ink
         lea     TEXT_BUFFER(a6),a1
-        move.w  EDIT_NAME(a6),d0
-        move.b  #' ',(a1,d0.w)
         move.w  EDIT_CURSOR(a6),d0
+        sub.w   EDIT_FIRST(a6),d0
         adda.w  d0,a1
+        move.w  EDIT_CURSOR(a6),d1
+        cmp.w   EDIT_NAME(a6),d1
+        bne.s   .caret
+        move.b  #' ',(a1)
+.caret:
         move.w  d6,d1
         addq.w  #BUTTON_LEFT,d1
         add.w   d0,d1
@@ -878,11 +995,24 @@ popup_draw_edit:
 popup_edit_line:
         lea     EDIT_NAME(a6),a0
         move.w  (a0)+,d0
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        beq.s   .params
         cmpi.b  #POP_LOCATION,POPUP_KIND(a6)
         bne.s   popup_safe_name
         lea     TEXT_BUFFER(a6),a1
         moveq   #PATH_MAX,d1
         bsr     format_name
+        bra     popup_buffer
+.params:
+        move.w  EDIT_FIRST(a6),d1
+        adda.w  d1,a0
+        sub.w   d1,d0
+        cmpi.w  #PARAM_EDIT_COLS,d0
+        bls.s   .visible
+        moveq   #PARAM_EDIT_COLS,d0
+.visible:
+        lea     TEXT_BUFFER(a6),a1
+        bsr     bytes_copy
         bra     popup_buffer
 popup_safe_name:
         lea     TEXT_BUFFER(a6),a1

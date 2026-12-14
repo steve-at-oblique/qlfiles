@@ -101,7 +101,7 @@ format_uint:
 format_error_reason:
         lea     error_not_found(pc),a0
         cmpi.l  #ERR_FDNF,d0
-        beq.s   .done
+        beq     .done
         lea     error_exists(pc),a0
         cmpi.l  #ERR_FEX,d0
         beq.s   .done
@@ -131,6 +131,9 @@ format_error_reason:
         beq.s   .done
         lea     error_transfer_path_limit(pc),a0
         cmpi.l  #TRANSFER_PATH_LIMIT,d0
+        beq.s   .done
+        lea     error_file_not_exec(pc),a0
+        cmpi.l  #FILE_NOT_EXEC,d0
         beq.s   .done
         suba.l  a0,a0
 .done:
