@@ -200,11 +200,6 @@ dialog_block:
         mulu    #CHAR_H,d2
         add.w   d5,d2
         move.w  d2,RECT_Y(a1)
-        tst.l   MENU_OWNER(a6)
-        beq.s   .block
-        move.l  WIN_RECT+RECT_X(a6),d0         ; menu console spans the display
-        add.l   d0,RECT_X(a1)
-.block:
         moveq   #IOW_BLOK,d0
         bra     window_io
 

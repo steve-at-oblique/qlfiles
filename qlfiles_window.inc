@@ -797,11 +797,8 @@ window_event:
         bhi.s   .check_drag
         tst.b   POPUP_KIND(a6)
         beq.s   .check_drag
-        ; Use motion events only while the menu is open. A global
-        ; window request cannot report movement (QPTR, IOP.RPTR).
         move.l  POINTER_POS(a6),d1
-        moveq   #PT_STROKE+PT_MOVE+PT_OUTSIDE,d2
-        moveq   #REPAINT_TICKS,d3               ; check focus if BASIC hides the pointer
+        moveq   #PT_STROKE+PT_MOVE,d2           ; other windows keep their clicks
         bra.s   .read_pointer
 .check_drag:
         tst.b   SCROLL_DRAG(a6)
@@ -815,12 +812,7 @@ window_event:
         move.l  CLICK_ROW(a6),d7
         clr.l   CLICK_ROW(a6)
         cmpi.l  #ERR_NC,d0
-        bne.s   .event
-        tst.l   MENU_OWNER(a6)
         beq     .continue
-        bsr     menu_check_focus
-        bra     .done
-.event:
         tst.l   d0
         bne     .done
         moveq   #0,d6
@@ -1041,7 +1033,7 @@ window_event:
         moveq   #POP_MENU_DEVICE,d2
 .sidebar_menu:
         bsr     popup_position_menu
-        bra     .menu_ready
+        bra     .continue
 .open_device:
         bsr     app_select_device
         bra     .continue
@@ -1088,19 +1080,12 @@ window_event:
         bra     .continue
 .context:
         bsr     popup_menu
-        bra.s   .menu_ready
+        bra     .continue
 .clear_selection:
         bsr     selection_clear
         bra     .continue
 .activate_row:
         bsr     file_activate
-.menu_ready:
-        ; A double-click with no default action can also open a menu.
-        tst.b   POPUP_KIND(a6)
-        beq     .continue
-        cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
-        bhi     .continue
-        bset    #DRAW_OPEN_BIT,DRAW_PENDING(a6) ; finish pending browser paint first
         bra     .continue
 .favorite_scroll:
         moveq   #DRAG_FAVORITES,d3

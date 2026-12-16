@@ -105,7 +105,7 @@ menu_layout:
 
 ;------------------------------------------------------------------------------
 ; menu_pointer
-; Input: A6 menu and latest absolute pointer position. Output: D5.W command
+; Input: A6 menu and window-relative PE pointer record. Output: D5.W command
 ; index, -1 for a gap or disabled command, -2 outside. Updates MENU_HOT and
 ; requests a repaint only on transitions. Modifies D0-D3, D5, A0 and CCR.
 ;------------------------------------------------------------------------------
@@ -113,15 +113,13 @@ menu_pointer:
         moveq   #-2,d5
         move.w  POPUP_COL(a6),d0
         mulu    #CHAR_W,d0
-        add.w   WIN_RECT+RECT_X(a6),d0
-        move.w  POINTER_POS(a6),d1
+        move.w  POINTER+PP_X(a6),d1           ; -1 outside the browser clears hover
         sub.w   d0,d1
         cmpi.w  #MENU_WIDTH,d1
         bhs.s   .clear
         move.w  POPUP_ROW(a6),d0
         mulu    #CHAR_H,d0
-        add.w   WIN_RECT+RECT_Y(a6),d0
-        move.w  POINTER_POS+2(a6),d2
+        move.w  POINTER+PP_Y(a6),d2
         sub.w   d0,d2
         moveq   #0,d0
         move.b  MENU_HEIGHT(a6),d0
@@ -286,8 +284,6 @@ menu_draw_row:
         lsr.w   #1,d0
         add.w   d0,d2
         move.w  (a1)+,d3
-        add.w   WIN_RECT+RECT_X(a6),d1         ; menu console uses screen coordinates
-        add.w   WIN_RECT+RECT_Y(a6),d2
         moveq   #IOW_SPIX,d0
         bra     window_write_at
 
@@ -393,7 +389,7 @@ menu_label:
 ;------------------------------------------------------------------------------
 ; menu_select
 ; Input: A2 unselected row, D4.L index plus one, D5.W screen row, A6 state.
-; Output: single selection ready for capture. Modifies D0-D3, A0-A1,
+; Output: single selection ready for the menu. Modifies D0-D3, A0-A1,
 ; selection, paint state and CCR. Only previously highlighted visible rows
 ; need erasing. selection_click also clears picks outside the viewport.
 ; Keep a full repaint pending if the previous paint was incomplete.
@@ -421,177 +417,3 @@ menu_select:
 .done:
         movem.l (sp)+,d4-d7/a2
         rts
-
-;------------------------------------------------------------------------------
-; menu_capture
-; Input: A6 browser with a prepared menu and no temporary console.
-; Output: D0.L status. On success WIN_CHANNEL receives all menu drawing
-; and input. On failure the caller must run menu_cancel for partial setup.
-; Modifies D0-D3, A0-A1, WIN_LIMITS, menu ownership and CCR.
-;
-; PE clips a secondary to the browser outline. Give a separate console to
-; an inactive child so even clicks beyond the browser dismiss the menu.
-; Only this job executes code. Removing the child closes its console and
-; lets PE uncover the browser without removing the browser outline.
-;------------------------------------------------------------------------------
-menu_capture:
-        bsr     window_read_limits
-        tst.l   d0
-        bne.s   .done
-        moveq   #JOB_CURRENT,d1
-        moveq   #0,d2                         ; shared entry point, no code copy
-        moveq   #64,d3                        ; minimal stack for defensive exit
-        lea     menu_owner_exit(pc),a1
-        moveq   #SMS_CRJB,d0
-        trap    #1
-        tst.l   d0
-        bne.s   .done
-        move.l  d1,MENU_OWNER(a6)
-        move.l  WIN_CHANNEL(a6),BROWSER_CH(a6)
-        lea     console_name(pc),a0           ; D1 still identifies the child
-        moveq   #0,d3
-        moveq   #IOA_OPEN,d0
-        trap    #2
-        tst.l   d0
-        bne.s   .done
-        move.l  a0,WIN_CHANNEL(a6)
-        lea     WIN_LIMITS(a6),a1
-        moveq   #0,d1
-        moveq   #0,d2
-        moveq   #IOW_DEFW,d0
-        bra     window_setup_io
-.done:
-        rts
-
-;------------------------------------------------------------------------------
-; menu_cancel / menu_release / menu_drop
-; Input: A6 state, D0.L setup error for cancel. Output: D0.L removal status.
-; Modifies D0-D3, A0-A1, menu ownership, popup, paint and status fields, CCR.
-; Cancel reports the error on the browser. Release dismisses before command
-; dispatch. Drop also works during partial setup or a temporary focus loss.
-; Retain the owner on a removal error for app_exit to retry. Removing the
-; parent job also removes any remaining descendants.
-;------------------------------------------------------------------------------
-menu_cancel:
-        move.l  d0,STATUS_CODE(a6)
-        move.b  #STATUS_SCAN_ERR,STATUS_KIND(a6)
-        bsr.s   menu_release
-        st      DRAW_PENDING(a6)
-        rts
-menu_release:
-        clr.b   POPUP_KIND(a6)
-        clr.b   DRAW_PENDING(a6)
-menu_drop:
-        moveq   #0,d0
-        move.l  MENU_OWNER(a6),d1
-        beq.s   .done
-        move.l  BROWSER_CH(a6),WIN_CHANNEL(a6)
-        moveq   #0,d3
-        moveq   #SMS_FRJB,d0
-        trap    #1
-        tst.l   d0
-        bne.s   .done
-        clr.l   MENU_OWNER(a6)
-        clr.l   BROWSER_CH(a6)
-.done:
-        rts
-
-;------------------------------------------------------------------------------
-; menu_check_focus
-; Input: A6 active menu after a pointer read timeout. Output: D0.L status.
-; Modifies D0-D3, D5, A0-A1 and CCR. Can enter menu_resume below.
-; When SuperBASIC hides the pointer, PE can delay the outside event until
-; the picked window requests a read. Probe the browser without waiting.
-; While the menu is on top the browser is locked and cannot take a stroke.
-; Use pointer reads only here. Screen I/O on a covered console can queue a
-; background update that outlives its temporary owner.
-;------------------------------------------------------------------------------
-menu_check_focus:
-        movea.l BROWSER_CH(a6),a0
-        lea     POINTER(a6),a1
-        move.l  POINTER_POS(a6),d1
-        moveq   #PT_INSIDE,d2
-        moveq   #0,d3
-        moveq   #IOP_RPTR,d0
-        trap    #3
-        tst.l   d0
-        beq.s   menu_resume
-        cmpi.l  #ERR_NC,d0
-        bne.s   .done
-        moveq   #0,d0
-.done:
-        rts
-
-;------------------------------------------------------------------------------
-; menu_resume
-; Input: A6 menu whose full-display console lost focus. Output: D0.L status.
-; Modifies D0-D3, D5, A0-A1, pointer, menu ownership, paint and status, CCR.
-; Drop the temporary console while covered to avoid a second Ctrl+C stop.
-; Wait on the browser without polling, then rebuild only the menu.
-;------------------------------------------------------------------------------
-menu_resume:
-        bsr     menu_drop
-        tst.l   d0
-        bne     .done
-        move.l  POINTER_POS(a6),d1
-        lea     POINTER(a6),a1
-        moveq   #PT_INSIDE,d2
-        moveq   #IOP_RPTR,d0
-        bsr     window_setup_io
-        tst.l   d0
-        bne     menu_cancel
-        move.l  d1,POINTER_POS(a6)
-
-        ; Ctrl+C centers on the picked hit area. Restore the full-display
-        ; menu position only on a centered, button-free return. Sample the
-        ; raw button before allocating the console because PE suppresses
-        ; the click that picked the browser and the user may release it.
-        moveq   #0,d5
-        tst.w   POINTER+PP_KEY(a6)             ; stroke and pressed bytes
-        bne.s   .capture
-        move.l  WIN_RECT(a6),d0                ; even width, packed X and Y
-        lsr.l   #1,d0
-        add.l   WIN_RECT+RECT_X(a6),d0
-        cmp.l   d1,d0
-        bne.s   .capture
-        moveq   #0,d1
-        moveq   #0,d2
-        moveq   #IOP_SLNK,d0
-        bsr     window_setup_io
-        tst.l   d0
-        bne.s   .capture
-        tst.b   PE_BUTTON(a1)
-        seq     d5
-.capture:
-        bsr     menu_capture
-        tst.l   d0
-        bne     menu_cancel
-        tst.b   d5
-        beq.s   .hover
-        move.l  WIN_LIMITS(a6),d1
-        lsr.l   #1,d1
-        bclr    #15,d1                         ; no carry from an odd display width
-        add.l   WIN_LIMITS+RECT_X(a6),d1
-        moveq   #0,d2
-        moveq   #IOP_SPTR,d0
-        bsr     window_setup_io
-        tst.l   d0
-        bne.s   .hover                        ; leave the actual position intact
-        move.l  d1,POINTER_POS(a6)
-.hover:
-        bsr     menu_pointer
-        bset    #DRAW_OPEN_BIT,DRAW_PENDING(a6)
-        moveq   #0,d0
-.done:
-        rts
-
-;------------------------------------------------------------------------------
-; menu_owner_exit
-; No inputs or return. If activated externally, remove this inactive owner.
-; Modifies D0, D1, D3 and CCR. SMSQ/E closes any owned console.
-;------------------------------------------------------------------------------
-menu_owner_exit:
-        moveq   #JOB_CURRENT,d1
-        moveq   #0,d3
-        moveq   #SMS_FRJB,d0
-        trap    #1

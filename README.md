@@ -1,228 +1,167 @@
 # QL Files
 
 QL Files is a graphical file manager for the Sinclair QL. Browse drives,
-navigate through folders, and pin frequently used locations in Favorites.
-Copy and move files and folders between drives and QL Files windows,
-run QDOS programs, open documents in your preferred viewers and editors,
-and inspect file properties.
-The listing shows filename, size in bytes, and modified date and time, with
-folders grouped before files. The default window is 640 × 480 pixels where
-the display allows it.
+save favorite folders, copy or move files between windows, run QDOS
+programs and choose which viewer or editor opens each kind of file.
+
+[Install and start](#install-and-start) · [Browse](#browse-directories) ·
+[Manage files](#manage-files-and-folders) · [Run programs](#run-programs-and-inspect-files) ·
+[Viewers and editors](#open-files-in-a-viewer-or-editor) ·
+[Favorites](#favorites-and-window-preferences) · [Settings](#settings-and-upgrades) · [Troubleshooting](#troubleshooting)
 
 ## Requirements
 
 - A Sinclair QL or emulator running SMSQ/E with the Pointer Environment.
 - A mouse and a display of at least 324 × 140 pixels.
-- A directory device configured in SMSQ/E. Configure your drives and any
-  remote server in the operating environment before opening them in QL Files.
+- At least one directory device configured in SMSQ/E. Set up any remote
+  servers before accessing them in QL Files.
+- To save settings and share the clipboard, install QL Files in a writable
+  directory that supports creating directories, opening files exclusively
+  and renaming files.
 
 ## Install and start
 
-Download [qlfiles_zip](bin/qlfiles_zip), a ZIP archive created on a
-Sinclair QL. Use QL Unzip on your QL to extract `qlfiles` with its
-executable type and dataspace intact. If you extract it to
-`WIN1_`, start it with `EX win1_qlfiles`.
+1. Download [qlfiles_zip](bin/qlfiles_zip) and use QL Unzip on your QL to
+   extract `qlfiles`. This preserves the executable type and dataspace.
+2. If you extracted it to `WIN1_`, enter `EX win1_qlfiles` in SuperBASIC.
+   Adjust the path if you installed it elsewhere.
+3. Click a drive under **Devices** to see its files. Double-click a folder
+   to open it. Right-click a file to see what you can do with it.
 
-Alternatively, download [qlfiles](bin/qlfiles) and place it on a device
-your QL can access.
-The download already includes a 30-byte Q-emuLator-style QDOS file header
-with the executable type and dataspace. The SNL driver reads this header.
-With QLbits installed, you can copy the file from `SNL1_` to `WIN1_` and
-start it with these commands.
+The title bar shows the installed version. To keep your settings when
+upgrading, install the new executable in the same directory. See
+[Settings and upgrades](#settings-and-upgrades) if you use older versions.
+
+### Install from the direct download
+
+You can also download [qlfiles](bin/qlfiles) and run it with `EX` from
+an attached host folder in Q-emuLator or sQLux, an `SFA` drive in
+SMSQmulator or a `DOS` drive in QPC2 v5.
+
+The SNL driver also recognizes the QDOS header in the download. With
+QLbits installed, use these commands to copy the program from `SNL1_`
+to `WIN1_` and start it.
 
 ```basic
 CP "snl1_qlfiles win1_qlfiles"
 EX win1_qlfiles
 ```
 
-You can also use `EX` directly from the following emulator host drives.
-
-- Q-emuLator and sQLux recognize it in attached host folders.
-- SMSQmulator recognizes it through `SFA` drives.
-- QPC2 v5 recognizes it through `DOS` drives.
-
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `16524`
+skip the 30-byte header and save only the program bytes. Specify `16516`
 bytes of dataspace.
-
-The title bar shows the installed version.
-
-Opening a right-click menu or choosing a command such as **Run with
-Parameters** keeps the listing visible. If there isn't enough memory to
-open a menu, QL Files reports the error in the status bar. Dialogs save
-the area they cover. If that area can't be restored or the listing has
-changed, QL Files redraws the window.
-
-### Skip devices during startup and refresh
-
-Starting with QL Files 1.3.4, startup and refresh skip network stations
-`N1_` through `N8_` and `I1_` through `I8_`. This applies to any driver named exactly
-`N` or `I`. Longer names such as `NFA` are unaffected.
-
-QL Files also skips SERNET, PTH and SUB even if you rename those drivers.
-SNL drives are still checked. For a directory shortcut, use a DEV alias
-that points directly to the underlying directory.
-
-Starting with QL Files 1.1.0, the status bar shows the unit being checked, for
-example `Checking FLP1_`. If startup stalls, note the last unit shown.
-To skip all units of one or more devices, start a new window with `-s`.
-
-```basic
-EX win1_qlfiles;"-s flp"
-EX win1_qlfiles;"-s flp,win,ram"
-```
-
-Use the device names shown by SMSQ/E, without unit numbers or underscores.
-Names are case-insensitive. If you renamed WIN to SSD, use `ssd`.
-The list applies to automatic checks in that window, including **F5**.
-DEV mappings need an available target. Use `-s dev` to skip alias checks.
-
-QL Files still reads settings beside the executable. Opening a path or
-Favorite manually can still access a skipped drive. Launch without `-s`
-to clear your exclusions. The automatic exclusions still apply.
 
 ## Browse directories
 
-1. Click a device such as `WIN1_` or `SNL2_` in **Devices**, or click a
-   saved location in **Favorites**. The sidebar highlights the Favorite or
-   drive you clicked. Back and Forward restore the highlight with the location.
-2. Double-click a row marked **>** to enter that folder. Click **^** to go
-   up one level, **<** or **>** to move through history, or an ancestor in
-   the path bar to jump directly to it. If you leave a Favorite by opening
-   a subfolder, clicking **^**, or following a breadcrumb, the sidebar
-   highlights the drive.
-3. Click **[Path]** to edit the current directory path. The caret starts at
-   the end. Enter a full path such as `win1_sources_` or `snl2_projects_`
-   and click **[Open]** or press Return. The final underscore is optional.
-   **[Cancel]**, the dialog's **[X]** and Escape leave the directory unchanged.
-4. Click **Name**, **Size**, or **Modified** to sort. Click the same heading
-   again to reverse the order. Folders stay above files in either direction.
-   Scroll using the arrows or thumb next to an overflowing section. The Up,
-   Down, Page Up and Page Down keys scroll the file listing.
-5. Click **[X]** or press Escape to close QL Files. If a menu or dialog is
-   open, Escape dismisses it first.
+| To | Action |
+| --- | --- |
+| Open a location | Click a drive in **Devices** or a shortcut in **Favorites**. |
+| Enter a folder | Double-click a row marked **>** or right-click it and choose **Open**. |
+| Go up | Click **^** for the parent folder or click a folder name in the path bar to jump to it. |
+| Go back or forward | Click **<** or **>** in the toolbar. Each window remembers up to 24 locations. |
+| Enter a path | Click **[Path]**, type a full directory path such as `win1_sources_` and press Return or click **[Open]**. The final underscore is optional. |
+| Refresh | Click **[R]** or press **F5** to reload the directory and shared settings and check for new devices and mappings. Refresh clears the selection. |
+| Close QL Files | Click **[X]** or press Escape. Escape dismisses an open menu or dialog first. |
 
-To give an existing directory a DEV alias, run a command such as
-`DEV_USE 1,"SNL2_"` in SuperBASIC. The **'DEV1_'** row opens the mapped
-directory and the path bar shows the actual location. To remove the mapping,
-run `DEV_USE 1` and press **F5** in QL Files. Once the scan finishes,
-**[Path]** no longer resolves `DEV1_` to its former directory.
+Click **Name**, **Size** or **Modified** to sort. Click the heading again
+to reverse the order. Folders always appear first. Use the scrollbars or
+press Up, Down, Page Up or Page Down to scroll the listing.
 
-Click **[R]** or press **F5** to reload the open directory and shared
-preferences and check for new devices or mappings. The listing updates
-once and stays visible while device checks finish. A successful reload
-clears the selection and keeps the scroll position as far as the updated
-listing allows.
+Select one item to see its full name in the status bar. Otherwise the
+status bar shows folder and file counts. Sizes are in bytes. A question
+mark means the size is unknown and a dash means the date is unavailable.
+Widen the window to at least 360 pixels to see the time as well as the date.
 
-Select one file or folder to read its full name in the status bar, even if
-the listing clips it with dots. With no selection or several items selected,
-the status bar shows folder and file counts. If opening another location
-fails, the status bar shows the error and the previous listing stays visible.
-A disconnected device can take time to report its error.
+## Manage files and folders
 
-The Size column fits the largest known file size in the directory, including
-files outside the visible rows. Unknown sizes display as a question mark.
-Missing dates display as a dash.
-The Modified column shows `YYYY-MM-DD HH:MM:SS` at window widths of 360
-pixels or more. Narrower windows show the date to leave room for filenames.
+### Select items and open menus
 
-## Favorites and window preferences
+- Click a row to select it. Ctrl+click adds or removes individual items.
+  Shift+click selects a range. Ctrl+A selects everything in the directory,
+  including items out of view. Click empty space in the listing to deselect.
+- Right-click a selected item to act on the whole selection. Right-click
+  an unselected item to work with that item alone. Green command text
+  indicates what double-clicking will do.
+- Right-click the path bar for directory commands, even when the listing
+  has no empty space.
+- Press Escape or click elsewhere in the same window to dismiss a menu.
+  If you switch windows, the menu stays open until you return and dismiss
+  it or choose a command.
 
-- Right-click the current path or a folder in the file listing and choose
-  **Add to Favorites**. Check the path above **Name**, then accept the
-  suggested name or type your own. **Rename Favorite** changes only the
-  sidebar name. In either dialog, press Return or click **[OK]** to save.
-  **[Cancel]**, **[X]** and Escape discard your changes.
-- Click a Favorite to open its directory. Click it again to refresh that
-  directory. Right-click a Favorite to rename it, move it up or down, or
-  remove the shortcut. These actions leave the directory and its files intact.
-- Right-click a device and choose **Hide Device**. To restore a hidden device,
-  right-click **Devices**, select **Show Hidden Devices**, then right-click
-  the device and choose **Show Device**.
-- Drag the title bar to move the window or the **[/]** grip at the bottom
-  right to resize it. An outline follows the pointer. Release the mouse button
-  to apply the position or size, or press **Esc** during the drag to cancel.
-  Each drag uses the current screen bounds.
-- Drag the vertical divider to adjust the sidebar width.
+### Copy and move files and folders
 
-Before switching to a smaller screen mode, move and resize the entire window
-to fit within the new screen. SMSQ/E can close the job during the mode switch
-if the window extends outside those bounds. On QIMSI Gold, `DISP_MODE 6`
-leaves 512 × 384 pixels. You can also select the mode before launching QL Files.
+1. Select one or more items, right-click the selection, and choose **Copy**
+   or **Cut**. **Cut** leaves the originals in place until you paste.
+2. Open the destination in this window or another QL Files window. Right-click
+   the path bar or an empty part of the listing and choose **Paste**. You can
+   also right-click a Device or Favorite and paste there while staying in the
+   current directory.
+3. If a destination file already exists, compare **From** (the source) and
+   **To** (the existing file). Choose **[Replace]** or **[Skip]** for this
+   file. **[Replace All]** and **[Skip All]** apply to this conflict and
+   any that follow in the same paste. **[Cancel]**, **[X]** or Escape
+   stops the remaining work.
 
-On launch QL Files creates the `qlfilescfg_` settings subdirectory beside
-the executable and writes an empty `config_json` if needed. For example,
-`EX win1_qlfiles` uses `win1_qlfilescfg_config_json`, and
-`EX win1_apps_qlfiles` uses `win1_apps_qlfilescfg_config_json`.
-Installing `qlfiles` in the same directory as an earlier version reuses
-the existing settings. Close older copies before saving your first file
-association. Versions before 1.5.0 cannot read settings containing rules.
-Use SMSQ/E's **EX** command from a writable directory that supports directory
-creation, exclusive file opens, and renaming. The full settings path must
-fit the QDOS filename limit. The remembered layout fits within the current
-display.
+After moving items between windows, press **F5** in the source window to
+update its listing.
 
-Copies launched from the same directory save changes immediately to the
-same settings file. Press **F5** in another window to load the latest Favorites,
-hidden devices and file associations. Each window keeps its own open location and
-history. QL Files holds up to 32 Favorites, 64 hidden devices, and 24 history
-locations per window.
+Folders are copied recursively. If a folder of the same name already exists,
+its contents are merged and conflicting files are handled individually.
+Pasting onto the original item or into one of its own subfolders is rejected.
+The status bar shows progress. The **Clipboard report** counts completed,
+failed and skipped items from the clipboard. Click **[Next]** to review
+additional failures. **[Done]**, **[X]** and Escape close the report.
+If a nested destination exceeds the QDOS limit of 36 bytes after the device
+prefix, including folder names and their underscores, the report gives the
+reason and identifies the source that could not be copied.
 
-## Select and manage files
+You can paste a copied selection more than once. Cut removes completed items
+from the clipboard and keeps failed, skipped, and pending items for retry.
+When a move requires copying, QL Files completes the destination copy before
+it starts deleting the source. A failed or canceled folder transfer can leave
+files that already copied at the destination.
 
-- Click a row to select it. Ctrl+click toggles individual rows, Shift+click
-  selects a range, and Ctrl+A selects the entire directory, including rows
-  outside the visible area. Click an empty part of the listing to clear it.
-- Right-click a selected row to open its menu and keep the selection.
-  Right-click another row to select that item and open its menu.
-- For one folder, choose **Open** to enter it just as you would by
-  double-clicking. **Add to Favorites** saves a shortcut. The next pair
-  of commands is **Cut** and **Copy**, followed by **Rename** and **Delete**.
-- With several items selected, **Cut** and **Copy** appear together above
-  **Delete**. Each command applies to the entire selection.
-- Right-click menus use **Roomy** spacing (16 pixels per command) and
-  switch to **Compact** (12 pixels) when the full menu would be too tall.
-  Green lines separate command groups. Green text marks the double-click
-  action when it opens a folder or launches a program.
-- Move the pointer to highlight a command in green. Click anywhere in the
-  highlighted row to choose it. Moving outside the window and back keeps
-  the menu open without redrawing the listing. Separators and unavailable
-  commands do nothing. Press Escape or click outside the menu to dismiss it.
-- **Rename** shows the original path and fills in the current name.
-  **New Folder** shows the parent path and starts with a blank name.
-  Both dialogs put the caret in **Name**. Enter just the name. Use
-  Left and Right or click in the field to move the caret. Type to insert at
-  the caret. Rub Out (Ctrl+Left) or Backspace removes the character to its
-  left, and Ctrl+Right removes the character under it. Press Return or click
-  **[OK]** to save. **[Cancel]**, **[X]** and Escape discard your changes.
-- **Delete is permanent.** For one item, check its full path. For several
-  items, check the directory path and selected item count. A warning appears
-  when deletion includes the contents of a folder. Clicking **[Delete]**
-  confirms the entire selection, including all files and subfolders inside
-  those folders. Return does not confirm deletion. **[Cancel]**, **[X]**
-  and Escape leave the selection and its contents intact.
-- Close files and stop other jobs writing to the folder before deleting it.
-  On SMSQmulator, a newly created WIN file can be invisible until its first
-  close. The drive can allow its folder to be removed in the meantime.
-- QL Files protects its active settings folder and its parent folders from
-  recursive deletion. If a selected empty folder gains a file while the
-  confirmation is open, QL Files leaves that folder in place.
-- If an item cannot be removed, QL Files stops deleting that folder and
-  continues with the other selected items. Files already deleted cannot be
-  restored. The **Delete report** shows the path of each failed selection
-  and the first error encountered for that item. Click **[Next]** to review
-  another failure. **[Done]**, **[X]** and Escape close the report.
-- Right-click the current directory path at the top of the window or empty
-  space in the listing for **New Folder**, **Select All**, or **Refresh**.
-  The path bar works even when files fill the listing. The listing reloads
-  after filesystem operations. If a reload fails, use **Refresh** or reopen
-  the device before making further changes.
+Windows launched from the same installation share `clipboard_txt` in the
+`qlfilescfg_` settings folder. The clipboard survives closing QL Files.
+If **Paste** is missing, check that you copied or cut items in a window
+started from the same installation.
 
-Filesystem support varies by device. Some drivers refuse folder renames,
-including SMSQ/E drivers that open folders read-only. QL Files reports the
-device error. Pick a device or Favorite to load the first listing. Discovery
-shows RAM disks with an initialized medium recorded by SMSQ/E. SMSQmulator's
-NFA driver can reject some nested host directories with literal underscores.
+Copies preserve executable headers and the file metadata supported by both
+devices. Replacing an existing file requires a destination driver that can
+rename files so it can retain the previous file until the replacement is ready.
+If a driver discards required executable metadata, the transfer fails and
+the source is kept. A file and a folder sharing a name cannot replace each other.
+
+### Create a folder or rename an item
+
+Right-click the path bar or empty space in the listing and choose
+**New Folder**. To rename a file or folder, right-click it and choose
+**Rename**. Enter just the name and press Return or click **[OK]**.
+Press Escape to cancel.
+
+Click in the name or use Left and Right to move the caret. Rub Out
+(Ctrl+Left) or Backspace deletes the character to the left. Ctrl+Right
+deletes the character under the caret.
+
+### Delete files and folders
+
+**Deletion is permanent.** Close open files and stop any jobs writing to
+the folders first. On SMSQmulator, a new WIN file may be invisible until
+it is closed, and the drive may allow its folder to be deleted meanwhile.
+
+Right-click the selection and choose **Delete**. Check the path and, for
+multiple items, the selection count. Clicking **[Delete]** also deletes
+the contents of selected folders. Return does not confirm deletion.
+Press Escape or click **[Cancel]** to keep everything.
+
+QL Files protects its settings folder and its parent folders from recursive
+deletion. If an empty folder gains a file while you are confirming deletion,
+QL Files leaves that folder in place.
+
+If deletion fails within a folder, QL Files stops deleting that folder and
+continues with the other selected items. The **Delete report** shows the
+first error for each failed selection. Click **[Next]** to review further
+errors or **[Done]** to close the report. Earlier deletions still apply.
 
 ## Run programs and inspect files
 
@@ -245,12 +184,38 @@ NFA driver can reject some nested host directories with literal underscores.
 
 ## Open files in a viewer or editor
 
-To edit `_txt` files with QLvi, click **[Apps]** in the title bar. If you
-already have rules, click **[New]**. Enter `_txt` in **Match**, replacing
-the suggested `*` if present. Enter the full path to your copy of QLvi
-in **Editor**, for example `win1_qlvi`. Leave **Args** blank, click
-**Edit** in the **Double-click** row and press Return. Double-click a file
-such as `notes_txt` to open it.
+### Open a file once or set a default
+
+Right-click a data file and choose **Open With...**. Enter the full path
+to the program in **Program**. Leave **Args** blank to pass the full file
+path, or press Tab to enter arguments. Click **[Next]** to cycle through
+saved programs and their arguments. **[Clear]** empties both fields.
+
+Under **Use for**, check the name or suffix and choose how to use the program.
+
+- **Once** opens the file without changing your rules. This is the default.
+- **View** saves the program as the viewer and makes View the double-click action.
+- **Edit** saves the program as the editor and makes Edit the double-click action.
+
+Press Return or click **[Open]**. QL Files saves a new default only after
+the program starts. **[Cancel]**, **[X]** and Escape close the dialog
+without launching or saving.
+
+Right-click a file to choose **View** or **Edit** whenever those programs
+are configured. Check **Properties** for the full program paths and the
+current double-click action. For executables, use **[Apps]** with a
+`#1` rule to assign a viewer or editor. **Open With...** is available
+only for data files.
+
+### Set up a viewer or editor for a file type
+
+1. Click **[Apps]** in the title bar. If you already have rules, click **[New]**.
+2. To edit text files with QLvi, enter `_txt` in **Match**, replacing any
+   suggested `*`.
+3. Enter the full path to QLvi in **Editor**, for example `win1_qlvi`.
+   Leave its **Args** blank.
+4. Choose **Edit** in the **Double-click** row and press Return to save.
+   Double-click a file such as `notes_txt` to open it.
 
 You can configure a separate **Viewer** and **Editor** for each rule.
 These examples assume you installed the programs on WIN1. All are optional.
@@ -272,9 +237,8 @@ bytes. If the expanded arguments exceed 127 bytes, the launch is canceled.
 
 ### Choose which files a rule applies to
 
-The hint at the bottom of **[Apps]** shows examples. Enter one pattern per
-rule in **Match**. QL Files checks up to 16 rules in this order, ignoring
-letter case.
+Enter one pattern per rule in **Match**. You can save up to 16 rules.
+QL Files ignores letter case and checks for matches in the following order.
 
 | Match | Applies to |
 | --- | --- |
@@ -290,47 +254,49 @@ files. **Menu** always asks. **View** or **Edit** opens the corresponding
 program. Only a filename, suffix or type rule can override **Run** for
 an executable.
 
-Use **[<]** and **[>]** in the **File associations** title bar to find a
-rule. **3/8** means you're editing the third of eight saved rules. **New**
-marks an unsaved rule. Each program shares an outline with its **Args** field.
-Click a field or use Tab, Up or Down to move between fields. Click **[OK]** or press
-Return to save. **[Cancel]**, the dialog's **[X]** and Escape discard edits.
-Click **[Remove]** twice to delete a saved rule. If another window changed
-the same rule, reopen **[Apps]** to review the current settings.
+### Change or remove a rule
 
-### Open a file with a different program
+Use **[<]** and **[>]** in **File associations** to find the rule.
+Click a field or use Tab, Up or Down to move between fields. Click **[OK]**
+or press Return to save. Press Escape to discard edits. Click **[Remove]**
+twice to delete a saved rule. If another window changed the same rule,
+reopen **[Apps]** to review the current settings.
 
-When a file opens in a viewer or editor by double-click, the first item
-in its right-click menu names the program, for example **Edit With QLVI**
-or **View With QLCAT**.
+## Favorites and window preferences
 
-The menu uses the last part of the program path after the final underscore,
-ignoring a trailing `_exe`. Long names end in dots. For names that contain
-underscores, check **Properties** for the full program path.
+- Right-click the current path or a folder in the file listing and choose
+  **Add to Favorites**. Check the path above **Name**, then accept the
+  suggested name or type your own. **Rename Favorite** changes only the
+  sidebar name. In either dialog, press Return or click **[OK]** to save.
+  **[Cancel]**, **[X]** and Escape discard your changes.
+- Click a Favorite to open its directory. Click it again to refresh that
+  directory. Right-click a Favorite to rename it, move it up or down, or
+  remove the shortcut. These actions leave the directory and its files intact.
+- Right-click a device and choose **Hide Device**. To restore a hidden device,
+  right-click **Devices**, select **Show Hidden Devices**, then right-click
+  the device and choose **Show Device**.
+- Drag the title bar to move the window or the **[/]** grip at the bottom
+  right to resize it. An outline follows the pointer. Release the mouse button
+  to apply the position or size, or press **Escape** during the drag to cancel.
+- Drag the vertical divider to adjust the sidebar width.
 
-Data files offer **Open With...**. Executables offer **Run** and
-**Run with Parameters...** instead. You can assign a viewer or editor
-to executables using a `#1` rule in **[Apps]**.
+Before switching to a smaller screen mode, move and resize the entire window
+to fit within the new screen. SMSQ/E can close the job during the mode switch
+if the window extends outside those bounds. On QIMSI Gold, `DISP_MODE 6`
+leaves 512 × 384 pixels. You can also select the mode before launching QL Files.
 
-**View** and **Edit** follow when configured. Both remain available even
-when one is the double-click action. The last five commands are **Cut**,
-**Copy**, **Rename**, **Delete** and **Properties**.
+## Settings and upgrades
 
-For a data file, choose **Open With...** and type the path in **Program**.
-Press Tab to move to **Args**, or leave it blank to pass the
-full path shown beside **File**. Click **[Next]** to cycle through saved
-programs and their arguments. **[Clear]** empties both fields and returns
-the caret to **Program**.
+QL Files saves your preferences in `qlfilescfg_` beside the executable.
+For example, `EX win1_qlfiles` uses `win1_qlfilescfg_config_json`.
+Install upgrades in the same directory to reuse your settings. Close
+older copies before saving file associations. Versions before 1.5.0
+cannot read settings that contain rules.
 
-Under **Use for**, check the name or suffix and choose how to use the program.
-
-- **Once** opens the file without changing your rules. This is the default.
-- **View** saves the program as the viewer and makes View the double-click action.
-- **Edit** saves the program as the editor and makes Edit the double-click action.
-
-Press Return or click **[Open]**. QL Files saves a new default only after
-the program starts. **[Cancel]**, **[X]** and Escape close the dialog
-without launching or saving.
+Windows started from the same directory share Favorites, hidden devices
+and file associations. Changes are saved immediately. Press **F5** in
+other windows to load them. Each window keeps its own location and history.
+You can save up to 32 Favorites and hide up to 64 devices.
 
 ### Edit associations in JSON
 
@@ -369,81 +335,80 @@ is `editArgs`. Omit unused fields instead of typing empty strings. Each
 `\u00XX` escapes for QL characters. Save the file, reopen QL Files and
 check **[Apps]** before changing other settings.
 
-## Copy and move files and folders
+## Troubleshooting
 
-1. Select one or more items, right-click the selection, and choose **Copy**
-   or **Cut**. **Cut** leaves the originals in place until you paste.
-2. Open the destination in this window or another QL Files window. Right-click
-   the path bar or an empty part of the listing and choose **Paste**. You can
-   also right-click a Device or Favorite and paste there while staying in the
-   current directory.
-3. If a destination file already exists, compare **From** (the source) and
-   **To** (the existing file). Choose **[Replace]** or **[Skip]** for this
-   file. **[Replace All]** and **[Skip All]** apply to this conflict and
-   any that follow in the same paste. **[Cancel]**, **[X]** or Escape
-   stops the remaining work.
+### Startup or refresh stalls
 
-After moving items between windows, press **F5** in the source window to
-update its listing.
+The status bar shows which unit QL Files is checking, for example
+`Checking FLP1_`. If a device is slow or unavailable, start a new
+window with `-s` to skip all units of that device.
 
-Folders are copied recursively. If a folder of the same name already exists,
-its contents are merged and conflicting files are handled individually.
-Pasting onto the original item or into one of its own subfolders is rejected.
-The status bar shows progress. The **Clipboard report** counts completed,
-failed and skipped items from the clipboard. Click **[Next]** to review
-additional failures. **[Done]**, **[X]** and Escape close the report.
-If a nested destination exceeds the QDOS limit of 36 bytes after the device
-prefix, including folder names and their underscores, the report gives the
-reason and identifies the source that could not be copied.
+```basic
+EX win1_qlfiles;"-s flp"
+EX win1_qlfiles;"-s flp,win,ram"
+```
 
-You can paste a copied selection more than once. Cut removes completed items
-from the clipboard and keeps failed, skipped, and pending items for retry.
-When a move requires copying, QL Files completes the destination copy before
-it starts deleting the source. A failed or canceled folder transfer can leave
-files that already copied at the destination.
+Use the device names shown by SMSQ/E, without unit numbers or underscores.
+Names are case-insensitive. If you renamed WIN to SSD, use `ssd`.
+The list applies to automatic checks in that window, including **F5**.
+DEV mappings need an available target. Use `-s dev` to skip alias checks.
 
-Windows launched from the same installation share `clipboard_txt` in the
-`qlfilescfg_` settings folder. The clipboard survives closing QL Files.
-The settings directory path and `clipboard_txt` together must fit the QDOS
-filename limit. Paste is omitted when no usable clipboard entries are present.
+QL Files still reads settings beside the executable. Opening a path or
+Favorite manually can still access a skipped drive. Launch without `-s`
+to clear your exclusions. The automatic exclusions still apply.
 
-Copies preserve executable headers and the file metadata supported by both
-devices. Replacing an existing file requires a destination driver that can
-rename files so it can retain the previous file until the replacement is ready.
-If a driver discards required executable metadata, the transfer fails and
-the source is kept. A file and a folder sharing a name cannot replace each other.
+### A drive or folder is missing
 
-## Error messages
+- Press **F5** after connecting a drive or changing a mapping. Right-click
+  **Devices** and choose **Show Hidden Devices**. RAM disks must be
+  initialized before they appear.
+- QL Files skips network stations `N1_` through `N8_` and `I1_` through
+  `I8_` for drivers named exactly `N` or `I`. It also skips SERNET, PTH
+  and SUB even if renamed. NFA and SNL drives are still checked.
+- For a directory shortcut, use a DEV alias pointing directly to the
+  directory. For example, enter `DEV_USE 1,"SNL2_"` in SuperBASIC and
+  press **F5** in QL Files. Click `DEV1_` to open the mapped location.
+  To remove the alias, enter `DEV_USE 1` and press **F5** again.
+- SMSQmulator's NFA driver can reject nested host directories with
+  literal underscores in their names.
+
+### A file operation fails
+
+If a directory fails to open, the previous listing stays visible. Check
+the status bar for the error. If the listing fails to reload after a
+change, right-click the path bar and choose **Refresh** or reopen the
+device before making further changes.
+
+Some devices do not support renaming folders. For settings and clipboard
+errors, check that the directory is writable and that the paths to
+`qlfilescfg_config_json` and `qlfilescfg_clipboard_txt` each fit the
+QDOS limit of 36 bytes after the device prefix.
+
+### Error messages
 
 If Rename, New Folder, Run or Properties fails, the dialog shows the attempted
 name or file and the reason. Click **[Done]** or **[X]**, or press Return or
 Escape to close it. Paste and Delete have their own reports.
 Navigation, device refresh and settings errors appear in the status
-bar. The app displays these messages for common QDOS errors and shows the
-code for other errors.
+bar. If you see a code, use the table below to decide what to check.
 
-| Message | QDOS code |
+| Code | What to check |
 | --- | --- |
-| **Item not found.** | `-7` |
-| **Name already exists or conflicts.** | `-8` |
-| **File or device in use.** | `-9` |
+| `-1` | The operation could not finish. Check that the drive is responding. |
+| `-3` | Memory is low. Close unused programs and try again. |
+| `-4` | A value or item count exceeds a supported limit. |
+| `-7` | **Item not found.** Refresh the directory and check the path. |
+| `-8` | **Name already exists or conflicts.** Check for a file or folder with the same name. |
+| `-9` | **File or device in use.** Close any other program using it and try again. |
+| `-11` | The destination drive is full. Free space or choose another drive. |
+| `-12` | Check for an invalid or overly long name or path. |
+| `-13` | A transfer failed. Check the device connection. |
+| `-16` | Check that the file or medium is readable. |
+| `-19` | Check whether the device supports the operation or format. |
+| `-20` | The file or medium is read-only. Choose a writable destination. |
 
-When two windows edit the same Favorite, the status bar can show
-**Favorite changed in another window.**
-
-### Other codes
-
-| Code | What it can mean in QL Files |
-| --- | --- |
-| `-1` | The operation could not finish, for example when a directory read stops making progress. |
-| `-3` | There is too little memory to complete the operation. |
-| `-4` | A value or the number of items exceeds a supported limit. |
-| `-11` | The destination drive is full. |
-| `-12` | A name or path is invalid or too long. |
-| `-13` | A transfer to or from the device failed. |
-| `-16` | A file or medium error occurred, such as an invalid directory stream. |
-| `-19` | The operation or format is unsupported. |
-| `-20` | The device or file is read-only. |
+If another window changed a Favorite, press **F5** to reload the shared
+Favorites before trying again.
 
 Device drivers can return other codes. See the error keys in the
 [QDOS/SMS Reference Manual](https://dilwyn.theqlforum.com/docs/manuals/QDOS_SMS%20Reference%20Guide%20v4.8.pdf#page=196).

@@ -88,7 +88,7 @@ popup_menu:
 ;------------------------------------------------------------------------------
 ; popup_position_menu
 ; Input: D2.B menu kind, D5.W clicked screen row, A6 state. Output: popup
-; coordinates and initial highlight. The event loop schedules the paint.
+; coordinates, initial highlight and a pending opening paint.
 ; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 popup_position_menu:
@@ -104,6 +104,7 @@ popup_position_menu:
         move.w  d1,d0
 .column:
         move.w  d0,POPUP_COL(a6)
+        bset    #DRAW_OPEN_BIT,DRAW_PENDING(a6) ; preserve any pending browser paint
         bra     menu_layout
 
 ;------------------------------------------------------------------------------
@@ -211,7 +212,7 @@ popup_location:
 ;------------------------------------------------------------------------------
 ; popup_event
 ; Input: D6.B PE stroke, A6 state. Output: handles the open overlay and
-; consumes the event. D0.L zero or an error releasing the menu console.
+; consumes the event. D0.L zero to continue browsing.
 ; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 popup_event:
@@ -250,13 +251,6 @@ popup_event:
         bne     .primary
         bra     .done
 .menu:
-        tst.l   MENU_OWNER(a6)
-        beq     .done                         ; waiting for a clean browser paint
-        cmpi.l  #-1,POINTER+PP_CHID(a6)
-        bne.s   .active
-        bsr     menu_resume
-        bra     .return
-.active:
         moveq   #-2,d5                        ; dismiss without a command
         cmpi.b  #KEY_ESCAPE,d6
         beq.s   .release
@@ -268,11 +262,8 @@ popup_event:
         cmpi.w  #-1,d5
         beq     .done                         ; border, divider or unavailable
 .release:
-        ; The next action may open another dialog, launch a job or start
-        ; a nested transfer. Release the display hit area before any of them.
-        bsr     menu_release
-        tst.l   d0
-        bne     .return
+        ; Restore the menu rectangle before a command can open a dialog.
+        bsr     popup_close
         tst.w   d5
         bmi     .done                         ; outside click, Escape or Do
         moveq   #0,d1
@@ -511,7 +502,6 @@ popup_event:
         bsr     popup_close
 .done:
         moveq   #0,d0
-.return:
         movem.l (sp)+,d4-d7/a2
         rts
 .paste:
@@ -633,25 +623,24 @@ popup_cell:
 ;------------------------------------------------------------------------------
 ; popup_present
 ; Input: A6 positioned popup over a clean browser. Output: D0.L draw status.
-; Modifies D0-D3, A0-A1, CCR and paint state. A menu uses a temporary
-; console. A dialog saves its rectangle once and reuses it during edits.
+; Modifies D0-D3, A0-A1, CCR and paint state. Save only the rectangle the
+; menu or dialog covers. Hover and edit updates reuse the original image.
 ;------------------------------------------------------------------------------
 popup_present:
         clr.b   DRAW_PENDING(a6)
         clr.l   DRAW_ERROR(a6)
+        lea     POPUP_RECT(a6),a1
         cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
         bhi.s   .dialog
-        tst.l   MENU_OWNER(a6)
-        bne.s   .paint
-        bsr     menu_capture
-        tst.l   d0
-        bne     menu_cancel
-        bra.s   .paint
+        move.w  #MENU_WIDTH,RECT_W(a1)
+        moveq   #0,d0
+        move.b  MENU_HEIGHT(a6),d0             ; includes frame and group dividers
+        bra.s   .rectangle
 .dialog:
         bsr     popup_dialog_rows
         mulu    #CHAR_H,d0
-        lea     POPUP_RECT(a6),a1
         move.w  #FORM_COLS*CHAR_W,RECT_W(a1)
+.rectangle:
         move.w  d0,RECT_H(a1)
         move.w  POPUP_COL(a6),d0
         mulu    #CHAR_W,d0
@@ -660,17 +649,11 @@ popup_present:
         mulu    #CHAR_H,d0
         move.w  d0,RECT_Y(a1)
         bsr.s   popup_save
-.paint:
         bsr     popup_draw
         move.l  DRAW_ERROR(a6),d0
         cmpi.l  #ERR_NC,d0
         bne.s   .done
-        tst.l   MENU_OWNER(a6)
-        beq.s   .repaint
-        bset    #DRAW_OPEN_BIT,DRAW_PENDING(a6) ; retry on the same menu console
-        rts
-.repaint:
-        st      DRAW_PENDING(a6)               ; never capture a half-painted dialog
+        st      DRAW_PENDING(a6)               ; never capture a half-painted overlay
 .done:
         rts
 
@@ -696,7 +679,7 @@ popup_save:
 
 ;------------------------------------------------------------------------------
 ; popup_close
-; Input: A6 active dialog. Output: dismiss and release its image. A pending
+; Input: A6 active popup. Output: dismiss and release its image. A pending
 ; full paint supersedes stale saved pixels.
 ; Modifies D0-D3, A0-A1, CCR and paint state.
 ;------------------------------------------------------------------------------
