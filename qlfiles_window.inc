@@ -1262,13 +1262,25 @@ window_scroll_sidebar:
         rts
 
 ;------------------------------------------------------------------------------
-; window_draw
-; Input: A6 state. Output: D0.L first drawing status. ERR_NC schedules a
-; repaint when the console is unlocked. Modifies D0-D3, A0-A1 and CCR.
-; Reads only cached directory and device records.
+; window_redraw / window_draw
+; Input: A6 state. Redraw services a pending request in the main or collision
+; loop. Draw forces a full repaint from the cached directory and devices.
+; Output: D0.L first drawing status. ERR_NC schedules a retry. Modifies
+; D0-D3, A0-A1 and CCR. A pending full repaint always takes priority, e.g.
+; when removing a menu or displaying a report after reloading a directory.
 ;------------------------------------------------------------------------------
+window_redraw:
+        tst.b   DRAW_PENDING(a6)
+        bmi.s   window_draw
+        btst    #DRAW_OPEN_BIT,DRAW_PENDING(a6)
+        bne     dialog_present
+        btst    #DRAW_DEVICES_BIT,DRAW_PENDING(a6)
+        bne     window_redraw_devices
+        bra     popup_redraw_edit
+
 window_draw:
         movem.l d4-d7/a2-a4,-(sp)
+        bsr     dialog_discard                 ; the browser beneath a dialog can change
         clr.l   DRAW_ERROR(a6)
         clr.b   DRAW_PENDING(a6)
         moveq   #INK_BLACK,d1
@@ -1354,7 +1366,15 @@ window_draw:
         move.w  WIN_ROWS(a6),d2
         subq.w  #1,d2
         bsr     window_text
+        tst.l   DRAW_ERROR(a6)
+        bne.s   .status
+        cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
+        bls.s   .menu
+        movem.l (sp)+,d4-d7/a2-a4
+        bra     dialog_present                 ; save the freshly painted background
+.menu:
         bsr     popup_draw
+.status:
         move.l  DRAW_ERROR(a6),d0
         cmpi.l  #ERR_NC,d0
         bne.s   .done
@@ -1628,14 +1648,9 @@ window_draw_scroll:
         moveq   #INK_WHITE,d1
         bsr     window_ink
         moveq   #DRAG_FAVORITES,d3
-        bsr     window_scroll_context
-        move.w  SIDE_WIDTH(a6),d0
-        subi.w  #SCROLL_PIXELS,d0
-        movea.w d0,a2
-        bsr.s   window_draw_scrollbar
+        bsr.s   window_draw_side_scroll
         moveq   #DRAG_DEVICES,d3
-        bsr     window_scroll_context
-        bsr.s   window_draw_scrollbar
+        bsr.s   window_draw_side_scroll
         bsr     directory_count
         move.l  d0,d7
         moveq   #BODY_ROW,d4
@@ -1643,6 +1658,19 @@ window_draw_scroll:
         move.w  VISIBLE_ROWS(a6),d5
         move.l  LIST_FIRST(a6),d6
         move.w  WIN_RECT+RECT_W(a6),d0
+        subi.w  #SCROLL_PIXELS,d0
+        movea.w d0,a2
+        bra.s   window_draw_scrollbar
+
+;------------------------------------------------------------------------------
+; window_draw_side_scroll
+; Input: D3.B DRAG_DEVICES or DRAG_FAVORITES, A6 state, white on black.
+; Output: draws the requested sidebar scrollbar if the pane overflows.
+; Modifies D0-D7, A0-A2 and CCR.
+;------------------------------------------------------------------------------
+window_draw_side_scroll:
+        bsr     window_scroll_context
+        move.w  SIDE_WIDTH(a6),d0
         subi.w  #SCROLL_PIXELS,d0
         movea.w d0,a2
 
@@ -1870,13 +1898,48 @@ window_drag_delta:
         rts
 
 ;------------------------------------------------------------------------------
-; window_progress
-; Input: A6 state. Output: repaints just the footer before synchronous I/O.
-; Modifies D0-D3, A0-A1, CCR, TEXT_BUFFER and DRAW_ERROR.
+; window_redraw_devices
+; Input: A6 state after discovery. Output: D0.L first paint status. Erase
+; the previous device rows and scrollbar, including any rows now unused.
+; Leave the request pending if PE locks the console during this paint.
+; Modifies D0-D3, A0-A1, CCR, TEXT_BUFFER, DRAW_ERROR and DRAW_PENDING.
+;------------------------------------------------------------------------------
+window_redraw_devices:
+        movem.l d4-d7/a2-a3,-(sp)
+        clr.l   DRAW_ERROR(a6)
+        moveq   #INK_BLACK,d1
+        moveq   #0,d2
+        move.w  SIDE_WIDTH(a6),d3
+        move.w  SIDE_DEV_ROW(a6),d4
+        move.w  SIDE_ROWS(a6),d5
+        bsr     window_fill_region
+        bsr     window_draw_devices
+        moveq   #INK_WHITE,d1
+        bsr     window_ink
+        moveq   #DRAG_DEVICES,d3
+        bsr     window_draw_side_scroll
+        bsr.s   window_paint_status
+        move.l  DRAW_ERROR(a6),d0
+        bne.s   .done
+        clr.b   DRAW_PENDING(a6)
+.done:
+        movem.l (sp)+,d4-d7/a2-a3
+        rts
+
+;------------------------------------------------------------------------------
+; window_progress / window_paint_status
+; Input: A6 state. Output: repaint the footer, leaving the resize grip.
+; Progress starts a paint before synchronous I/O. Paint Status continues
+; the current paint and preserves its first error. Modifies D0-D3, A0-A1,
+; CCR, TEXT_BUFFER and DRAW_ERROR. Paint Status also modifies D4-D7.
 ;------------------------------------------------------------------------------
 window_progress:
         movem.l d4-d7,-(sp)
         clr.l   DRAW_ERROR(a6)
+        bsr.s   window_paint_status
+        movem.l (sp)+,d4-d7
+        rts
+window_paint_status:
         move.w  WIN_ROWS(a6),d4
         subq.w  #1,d4
         moveq   #1,d5
@@ -1886,9 +1949,6 @@ window_progress:
         mulu    #CHAR_W,d3
         moveq   #INK_WHITE,d1
         bsr     window_fill_region
-        bsr     window_draw_status
-        movem.l (sp)+,d4-d7
-        rts
 
 ;------------------------------------------------------------------------------
 ; window_draw_status

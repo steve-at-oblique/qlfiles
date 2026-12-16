@@ -112,7 +112,7 @@ transfer_choose_collision:
 .wait:
         tst.b   DRAW_PENDING(a6)
         beq.s   .event
-        bsr     window_draw
+        bsr     window_redraw
         tst.l   d0
         beq.s   .event
         cmpi.l  #ERR_NC,d0
@@ -143,9 +143,12 @@ transfer_choose_collision:
         moveq   #0,d0
 .close:
         clr.l   TRANSFER_FRAME(a6)
-        clr.b   POPUP_KIND(a6)
         move.l  d0,-(sp)
-        bsr     window_draw
+        bsr     dialog_close
+        tst.b   DRAW_PENDING(a6)
+        beq.s   .closed
+        bsr     window_draw                    ; fallback before resuming transfer
+.closed:
         move.l  (sp)+,d0
         rts
 .replace:
@@ -171,6 +174,7 @@ transfer_batch_error:
         clr.b   TRANSFER_STOP(a6)
 
 transfer_report:
+        st      DRAW_PENDING(a6)               ; remove progress even for a sidebar-only paste
         move.l  TRANSFER_ERROR(a6),d0
         or.l    TRANSFER_FAILED(a6),d0
         or.l    TRANSFER_OMIT(a6),d0
@@ -178,7 +182,6 @@ transfer_report:
         tst.b   TRANSFER_STOP(a6)
         bne.s   .open
         bsr     transfer_report_free
-        st      DRAW_PENDING(a6)
         rts
 .open:
         moveq   #-1,d0
@@ -304,9 +307,7 @@ transfer_dialog_event:
         rts
 .dismiss:
         bsr     transfer_report_free
-        clr.b   POPUP_KIND(a6)
-        st      DRAW_PENDING(a6)
-        rts
+        bra     dialog_close
 
 ;------------------------------------------------------------------------------
 ; transfer_dialog_draw

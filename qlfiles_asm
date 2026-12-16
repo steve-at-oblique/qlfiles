@@ -56,12 +56,7 @@ app_main:
 .event_loop:
         tst.b   DRAW_PENDING(a6)
         beq.s   .read_event
-        bmi.s   .draw_window
-        bsr     popup_redraw_edit
-        bra.s   .draw_status
-.draw_window:
-        bsr     window_draw
-.draw_status:
+        bsr     window_redraw
         cmpi.l  #ERR_NC,d0
         beq.s   .read_event
         tst.l   d0
@@ -94,6 +89,7 @@ app_main:
 app_exit:
         bsr     config_unlock
         move.l  d0,-(sp)
+        bsr     dialog_discard
         bsr     transfer_report_free
         lea     NEXT_LIST(a6),a2
         bsr     directory_free
@@ -253,7 +249,7 @@ app_load_same_device:
 app_load:
         move.l  a2,-(sp)
         move.b  #STATUS_LOADING,STATUS_KIND(a6)
-        bsr     window_draw
+        bsr     window_progress                ; keep the old listing until the read finishes
         bsr     directory_scan
         tst.l   d0
         bne.s   .scan_failed

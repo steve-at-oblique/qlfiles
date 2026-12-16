@@ -141,8 +141,8 @@ menu_heights:
 
 ;------------------------------------------------------------------------------
 ; popup_dialog
-; Input: D0.B dialog kind, A6 state. Output: centered dialog state and a
-; scheduled redraw. Modifies D0 and CCR.
+; Input: D0.B dialog kind, A6 state. Output: centered dialog and an opening
+; paint request. Keep any pending full redraw. Modifies D0 and CCR.
 ;------------------------------------------------------------------------------
 popup_dialog:
         move.b  d0,POPUP_KIND(a6)
@@ -156,7 +156,7 @@ popup_dialog:
         add.w   WIN_ROWS(a6),d0
         lsr.w   #1,d0
         move.w  d0,POPUP_ROW(a6)
-        st      DRAW_PENDING(a6)
+        bset    #DRAW_OPEN_BIT,DRAW_PENDING(a6)
         rts
 
 ;------------------------------------------------------------------------------
@@ -480,10 +480,10 @@ popup_event:
         bsr     file_run_params
         bra     .done
 .open_location:
-        clr.b   POPUP_KIND(a6)
+        bsr     dialog_close
         lea     EDIT_NAME(a6),a0
         bsr     navigation_open
-        bra.s   .redraw
+        bra.s   .done
 .save_favorite_name:
         moveq   #CONFIG_FAVORITE_RENAME,d0
         cmpi.w  #POP_FAVORITE_NAME,d7
@@ -505,9 +505,7 @@ popup_event:
         bne.s   .close
         bsr     action_report_close
 .close:
-        clr.b   POPUP_KIND(a6)
-.redraw:
-        st      DRAW_PENDING(a6)
+        bsr     dialog_close
 .done:
         moveq   #0,d0
 .return:
@@ -632,7 +630,7 @@ popup_cell:
 ;------------------------------------------------------------------------------
 ; popup_draw
 ; Input: A6 state. Output: redraws the open overlay above the file listing.
-; Modifies D0-D3, A0-A1 and CCR. The main repaint removes closed overlays.
+; Modifies D0-D3, A0-A1 and CCR. Subsequent dialog pages reuse the save area.
 ;------------------------------------------------------------------------------
 popup_draw:
         movem.l d4-d7/a2,-(sp)

@@ -47,6 +47,8 @@ IOF_VERS        equ     $4e
 IOW_STRT        equ     $55
 IOW_BLKT        equ     $5d
 IOP_FLIM        equ     $6c
+IOP_SVPW        equ     $6d                     ; save part of a window
+IOP_RSPW        equ     $6e                     ; restore part of a window
 IOP_SLNK        equ     $6f
 IOP_PINF        equ     $70
 IOP_RPTR        equ     $71
@@ -230,13 +232,15 @@ SORT_DATE       equ     2
 DRAW_FIELD_BIT  equ     0                       ; edit field only, unless full paint is pending
 DRAW_DIALOG_BIT equ     1                       ; dialog changes supersede a field edit
 DRAW_MENU_BIT   equ     2                       ; old and new pointer rows
+DRAW_DEVICES_BIT equ    3                       ; device rows, scrollbar and footer
+DRAW_OPEN_BIT   equ     4                       ; save background and paint a new dialog
 
 ; Zero-initialized job-local state addressed through A6. No retained system
 ; pointers. Paths are counted strings. Parent entries are byte lengths into
 ; the current full path. A6 remains the state base across application calls.
 WIN_CHANNEL     equ     0                       ; long console channel ID
 WIN_OPEN        equ     WIN_CHANNEL+4           ; byte channel ownership flag
-DRAW_PENDING    equ     WIN_OPEN+1              ; byte: idle, field, dialog, or negative full
+DRAW_PENDING    equ     WIN_OPEN+1              ; byte: idle, partial paint bits or negative full
 DRAW_ERROR      equ     DRAW_PENDING+1          ; long first repaint error
 WIN_LIMITS      equ     DRAW_ERROR+4            ; RECT_SIZE
 WIN_RECT        equ     WIN_LIMITS+RECT_SIZE    ; RECT_SIZE
@@ -410,6 +414,8 @@ MENU_STEP       equ     MENU_HEIGHT+1          ; byte height of one hit area
 MENU_DISABLED   equ     MENU_STEP+1            ; byte mask for unavailable Favorite moves
 MENU_HOT        equ     MENU_DISABLED+1        ; byte pointer row, -1 for none
 MENU_PAINTED    equ     MENU_HOT+1             ; byte last successfully painted highlight
-APP_STATE       equ     MENU_PAINTED+1
+DIALOG_SAVE     equ     MENU_PAINTED+1         ; long owned PE save area, zero if unavailable
+DIALOG_RECT     equ     DIALOG_SAVE+4          ; saved size and origin in window pixels
+APP_STATE       equ     DIALOG_RECT+RECT_SIZE
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

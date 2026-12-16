@@ -51,6 +51,7 @@ devices_refresh:
         movem.l d4-d5/a2,-(sp)
         tst.l   SCAN_DRIVERS+VEC_DATA(a6)
         bne.s   .pending
+        st      DRAW_PENDING(a6)               ; paint even if the initial scan cannot start
         bsr     devices_close_probe
         tst.l   d0
         bne.s   .failed
@@ -94,7 +95,6 @@ devices_refresh:
         clr.w   SCAN_DRIVER(a6)
         clr.w   SCAN_ALIAS(a6)
         move.w  #1,SCAN_UNIT(a6)
-        st      DRAW_PENDING(a6)
 .pending:
         moveq   #0,d0
         bra.s   .done
@@ -682,12 +682,14 @@ devices_commit:
         move.w  #DEVICE_UNITS*PATH_SIZE,d0
         bsr     bytes_copy
         clr.w   DEVICE_FIRST(a6)
-        bsr     sidebar_devices_changed
+        bsr     sidebar_recount_devices
         cmpi.b  #STATUS_SCAN_ERR,STATUS_KIND(a6)
         bne.s   .repaint
         clr.b   STATUS_KIND(a6)
 .repaint:
-        st      DRAW_PENDING(a6)
+        ; Discovery pauses during popups and drags. Keep any pending full
+        ; repaint, including a retry if the console was locked.
+        bset    #DRAW_DEVICES_BIT,DRAW_PENDING(a6)
         movea.l (sp)+,a2
         bra.s   devices_release_scan
 
@@ -695,7 +697,7 @@ devices_error:
         move.l  d0,-(sp)
         move.l  d0,STATUS_CODE(a6)
         move.b  #STATUS_SCAN_ERR,STATUS_KIND(a6)
-        st      DRAW_PENDING(a6)
+        bset    #DRAW_DEVICES_BIT,DRAW_PENDING(a6)
         bsr.s   devices_release_scan
         move.l  (sp)+,d0
         rts

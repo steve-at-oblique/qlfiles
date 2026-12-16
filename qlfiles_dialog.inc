@@ -15,6 +15,92 @@ FORM_RIGHT_COL  equ     FORM_COLS-BUTTON_LEFT-8 ; [Cancel]
 FORM_FOOT_ROWS  equ     2                       ; button row and bottom margin
 
 ;------------------------------------------------------------------------------
+; dialog_present
+; Input: A6 positioned dialog over a clean browser. Output: D0.L draw status.
+; Modifies D0-D3, A0-A1, CCR and paint state. Save only the covered pixels
+; before the first paint. Field edits and page changes reuse this snapshot.
+; IOP.SVPW takes width and height packed into D2 and returns a common-heap
+; area in D1. If saving is unavailable, closing will repaint the browser.
+;------------------------------------------------------------------------------
+dialog_present:
+        clr.b   DRAW_PENDING(a6)
+        clr.l   DRAW_ERROR(a6)
+        bsr     popup_dialog_rows
+        mulu    #CHAR_H,d0
+        lea     DIALOG_RECT(a6),a1
+        move.w  #FORM_COLS*CHAR_W,RECT_W(a1)
+        move.w  d0,RECT_H(a1)
+        move.w  POPUP_COL(a6),d0
+        mulu    #CHAR_W,d0
+        move.w  d0,RECT_X(a1)
+        move.w  POPUP_ROW(a6),d0
+        mulu    #CHAR_H,d0
+        move.w  d0,RECT_Y(a1)
+        moveq   #0,d1
+        move.l  (a1),d2
+        moveq   #IOP_SVPW,d0
+        bsr     window_io
+        tst.l   d0
+        bne.s   .unavailable
+        move.l  d1,DIALOG_SAVE(a6)
+        bra.s   .paint
+.unavailable:
+        clr.l   DRAW_ERROR(a6)                 ; saving is optional
+.paint:
+        bsr     popup_draw
+        move.l  DRAW_ERROR(a6),d0
+        cmpi.l  #ERR_NC,d0
+        bne.s   .done
+        st      DRAW_PENDING(a6)               ; never capture a half-painted form
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; dialog_close
+; Input: A6 active dialog. Output: dialog dismissed. Restore only when the
+; underlying view is unchanged. A failed save or restore requests a full
+; repaint. Modifies D0-D3, A0-A1, CCR and paint state. IOP.RSPW keeps the
+; area so both success and failure use the same release path.
+;------------------------------------------------------------------------------
+dialog_close:
+        clr.b   POPUP_KIND(a6)
+        tst.b   DRAW_PENDING(a6)
+        bmi.s   dialog_discard
+        move.l  DIALOG_SAVE(a6),d0
+        beq.s   .redraw
+        move.l  a2,-(sp)
+        movea.l d0,a2
+        lea     DIALOG_RECT(a6),a1
+        moveq   #0,d1
+        moveq   #1,d2
+        moveq   #0,d3
+        movea.l WIN_CHANNEL(a6),a0
+        moveq   #IOP_RSPW,d0
+        trap    #3
+        movea.l (sp)+,a2
+        tst.l   d0
+        bne.s   .redraw
+        clr.b   DRAW_PENDING(a6)
+        bra.s   dialog_discard
+.redraw:
+        st      DRAW_PENDING(a6)
+
+;------------------------------------------------------------------------------
+; dialog_discard
+; Input: A6 state. Output: release any saved pixels on close, full repaint
+; or job exit. Modifies D0-D3, A0-A1 and CCR. Never reuse a stale snapshot.
+;------------------------------------------------------------------------------
+dialog_discard:
+        move.l  DIALOG_SAVE(a6),d0
+        beq.s   .done
+        movea.l d0,a0
+        clr.l   DIALOG_SAVE(a6)
+        moveq   #SMS_RCHP,d0
+        trap    #1
+.done:
+        rts
+
+;------------------------------------------------------------------------------
 ; dialog_button
 ; Input: D4.W column and D5.W row relative to the dialog, A6 popup state.
 ; Output: D0.L and CCR positive for the primary button, negative for [X]

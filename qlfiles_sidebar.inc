@@ -370,14 +370,18 @@ sidebar_layout:
         bra     sidebar_scroll_favorites
 
 ;------------------------------------------------------------------------------
-; sidebar_devices_changed / sidebar_device_at
+; sidebar_devices_changed / sidebar_recount_devices / sidebar_device_at
 ; Input: A6 state. Lookup also takes D0.W visible index.
-; Output: changed recomputes and clamps the device viewport. Lookup returns
+; Output: Changed requests a full repaint after a preference or layout
+; change. Recount recomputes and clamps the device viewport without forcing
+; a full repaint when discovery resets the first row to zero. Lookup returns
 ; A0 raw device row or zero and D0.W raw index on success. Modifies D0-D3,
 ; A0-A1 and CCR. Discovery always keeps the complete raw vector for DEV
 ; alias resolution, independent of user visibility.
 ;------------------------------------------------------------------------------
 sidebar_devices_changed:
+        st      DRAW_PENDING(a6)
+sidebar_recount_devices:
         move.w  DEVICES+VEC_COUNT(a6),d0
         tst.b   SHOW_HIDDEN(a6)
         bne.s   .save
@@ -390,7 +394,6 @@ sidebar_devices_changed:
         movem.l (sp)+,d4-d6
 .save:
         move.w  d0,SIDE_DEV_COUNT(a6)
-        st      DRAW_PENDING(a6)
         moveq   #0,d0
         bra     window_scroll_devices
 

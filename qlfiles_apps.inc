@@ -184,7 +184,7 @@ apps_field_address:
 ;------------------------------------------------------------------------------
 apps_event:
         cmpi.b  #KEY_ESCAPE,d6
-        beq     apps_close
+        beq     dialog_close
         cmpi.b  #KEY_HIT,d6
         bne.s   .return
         moveq   #1,d1
@@ -255,7 +255,7 @@ apps_click:
         cmpi.w  #FORM_ROWS,d5
         bhs.s   .done
         bsr     dialog_button
-        bmi     apps_close
+        bmi     dialog_close
         bne     apps_submit
         cmpi.w  #POP_OPEN_WITH,d7
         beq     with_click
@@ -486,7 +486,7 @@ apps_submit:
         bsr     association_validate
         tst.l   d0
         bne.s   .invalid
-        bsr     apps_close
+        bsr     dialog_close
         lea     OPEN_PROGRAM(a6),a0
         bsr     association_launch
         tst.l   d0
@@ -510,10 +510,10 @@ apps_submit:
 apps_save:
         clr.b   APPS_REMOVING(a6)
         bsr     config_update
-        tst.l   d0
-        beq.s   apps_close
         cmpi.w  #POP_OPEN_WITH,d7
-        beq.s   apps_close                     ; already launched, status in footer
+        beq.s   .done                          ; closed before launch, status in footer
+        tst.l   d0
+        beq     dialog_close
         lea     apps_duplicate(pc),a0
         cmpi.l  #ERR_FEX,d0
         beq.s   apps_message
@@ -528,16 +528,14 @@ apps_save:
         beq.s   apps_message
         lea     apps_save_failed(pc),a0
         bra.s   apps_message
+.done:
+        rts
 
 ;------------------------------------------------------------------------------
-; apps_close / apps_reset_message / apps_message
-; Input: A6 form state. Message takes A0 counted static text. Output: close
-; or update the form and request a repaint. Modifies A0 and CCR.
+; apps_reset_message / apps_message
+; Input: A6 form state. Message takes A0 counted static text. Output: update
+; the form and request a repaint. Modifies A0 and CCR.
 ;------------------------------------------------------------------------------
-apps_close:
-        clr.b   POPUP_KIND(a6)
-        st      DRAW_PENDING(a6)
-        rts
 apps_reset_message:
         clr.b   APPS_REMOVING(a6)
         suba.l  a0,a0

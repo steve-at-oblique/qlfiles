@@ -129,17 +129,16 @@ file_role_program:
 ;------------------------------------------------------------------------------
 ; file_run_empty / file_run_params / file_run
 ; Input: A6 ACTION_PATH. Params takes EDIT_NAME, Run takes A1 counted command.
-; Output: starts an independent job or shows the launch error. Closes the
-; prompt and schedules repaint. Modifies D0-D3, A0-A1 and CCR.
+; Output: starts an independent job or shows the launch error. Restore the
+; prompt's background before activation. Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 file_run_empty:
         lea     empty_command(pc),a1
         bra.s   file_run
 file_run_params:
+        bsr     dialog_close
         lea     EDIT_NAME(a6),a1
 file_run:
-        clr.b   POPUP_KIND(a6)
-        st      DRAW_PENDING(a6)
         lea     ACTION_PATH(a6),a0
         bsr.s   file_launch
 

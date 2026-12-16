@@ -100,7 +100,7 @@ action_mark_folders:
 ;------------------------------------------------------------------------------
 action_delete:
         movem.l d4/a2,-(sp)
-        clr.b   POPUP_KIND(a6)
+        bsr     dialog_close
         clr.b   DELETE_TREE(a6)
         st      LIST_STALE(a6)
         moveq   #0,d4
@@ -353,7 +353,7 @@ action_report_close:
 action_named:
         movem.l d4/a2,-(sp)
         move.b  POPUP_KIND(a6),d4
-        clr.b   POPUP_KIND(a6)
+        bsr     dialog_close
         bsr     action_check_name
         tst.l   d0
         bne.s   .error

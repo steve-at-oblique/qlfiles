@@ -42,10 +42,14 @@ You can also use `EX` directly from the following emulator host drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `16504`
+skip the 30-byte header and save only the program bytes. Specify `16516`
 bytes of dataspace.
 
 The title bar shows the installed version.
+
+Dialogs temporarily save the part of the window they cover. Closing a
+dialog restores that area. If memory is low or the view has changed,
+QL Files redraws the window instead.
 
 ### Skip devices during startup and refresh
 
@@ -102,10 +106,11 @@ directory and the path bar shows the actual location. To remove the mapping,
 run `DEV_USE 1` and press **F5** in QL Files. Once the scan finishes,
 **[Path]** no longer resolves `DEV1_` to its former directory.
 
-Click **[R]** or press **F5** to check for new devices or mappings and reload
-shared preferences. Starting with QL Files 1.2.0, both controls also reload
-the open directory. A successful reload clears the selection and keeps the
-scroll position as far as the updated listing allows.
+Click **[R]** or press **F5** to reload the open directory and shared
+preferences and check for new devices or mappings. The listing updates
+once and stays visible while device checks finish. A successful reload
+clears the selection and keeps the scroll position as far as the updated
+listing allows.
 
 Select one file or folder to read its full name in the status bar, even if
 the listing clips it with dots. With no selection or several items selected,
