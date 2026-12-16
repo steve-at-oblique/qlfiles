@@ -7,7 +7,7 @@
 ; License:     BSD 2-Clause
 ; SPDX-License-Identifier: BSD-2-Clause
 ;
-; Single SMSQ/E Pointer Environment console, character layout and mouse input.
+; SMSQ/E browser console, character layout and mouse input.
 ; Trap and pointer conventions are adapted from QL Studio.
 ;==============================================================================
 
@@ -312,14 +312,13 @@ window_clamp_origin:
         rts
 
 ;------------------------------------------------------------------------------
-; window_define / window_outline
-; Input: A6 state with calculated rectangle. At window_outline, A1 supplies
-; a temporary hit area. Drawing stays in WIN_RECT. Output: D0.L status.
+; window_define
+; Input: A6 browser with calculated WIN_RECT. Output: D0.L status.
+; Set matching hit and drawing areas on startup or a geometry change.
 ; Modifies D0-D3, A0-A1 and CCR. PE owns the screen save area for the outline.
 ;------------------------------------------------------------------------------
 window_define:
         lea     WIN_RECT(a6),a1
-window_outline:
         moveq   #0,d1
         moveq   #0,d2
         moveq   #IOP_OUTL,d0
@@ -801,7 +800,8 @@ window_event:
         ; Use motion events only while the menu is open. A global
         ; window request cannot report movement (QPTR, IOP.RPTR).
         move.l  POINTER_POS(a6),d1
-        moveq   #PT_STROKE+PT_MOVE,d2
+        moveq   #PT_STROKE+PT_MOVE+PT_OUTSIDE,d2
+        moveq   #REPAINT_TICKS,d3               ; check focus if BASIC hides the pointer
         bra.s   .read_pointer
 .check_drag:
         tst.b   SCROLL_DRAG(a6)
@@ -815,7 +815,12 @@ window_event:
         move.l  CLICK_ROW(a6),d7
         clr.l   CLICK_ROW(a6)
         cmpi.l  #ERR_NC,d0
+        bne.s   .event
+        tst.l   MENU_OWNER(a6)
         beq     .continue
+        bsr     menu_check_focus
+        bra     .done
+.event:
         tst.l   d0
         bne     .done
         moveq   #0,d6
@@ -1071,12 +1076,14 @@ window_event:
         beq.s   .clear_selection
         move.w  d6,d3
         lsr.w   #8,d3
-        bsr     selection_click
         andi.w  #3<<8,d6
-        bne     .continue
-        ; Two ordinary left strokes on one row within the PE timeout.
-        cmp.l   d7,d4
+        bne.s   .select
+        cmp.l   d7,d4                          ; first stroke already selected this row
         beq.s   .activate_row
+.select:
+        bsr     selection_click
+        tst.w   d6
+        bne     .continue
         move.l  d4,CLICK_ROW(a6)
         bra     .continue
 .context:
@@ -1093,8 +1100,8 @@ window_event:
         beq     .continue
         cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
         bhi     .continue
-        bsr     menu_capture
-        bra     .done
+        bset    #DRAW_OPEN_BIT,DRAW_PENDING(a6) ; finish pending browser paint first
+        bra     .continue
 .favorite_scroll:
         moveq   #DRAG_FAVORITES,d3
         bra.s   .sidebar_scroll
@@ -1267,20 +1274,20 @@ window_scroll_sidebar:
 ; loop. Draw forces a full repaint from the cached directory and devices.
 ; Output: D0.L first drawing status. ERR_NC schedules a retry. Modifies
 ; D0-D3, A0-A1 and CCR. A pending full repaint always takes priority, e.g.
-; when removing a menu or displaying a report after reloading a directory.
+; when displaying a report after reloading a directory.
 ;------------------------------------------------------------------------------
 window_redraw:
         tst.b   DRAW_PENDING(a6)
         bmi.s   window_draw
         btst    #DRAW_OPEN_BIT,DRAW_PENDING(a6)
-        bne     dialog_present
+        bne     popup_present
         btst    #DRAW_DEVICES_BIT,DRAW_PENDING(a6)
         bne     window_redraw_devices
         bra     popup_redraw_edit
 
 window_draw:
         movem.l d4-d7/a2-a4,-(sp)
-        bsr     dialog_discard                 ; the browser beneath a dialog can change
+        bsr     popup_discard                  ; never restore a pre-repaint image
         clr.l   DRAW_ERROR(a6)
         clr.b   DRAW_PENDING(a6)
         moveq   #INK_BLACK,d1
@@ -1368,12 +1375,10 @@ window_draw:
         bsr     window_text
         tst.l   DRAW_ERROR(a6)
         bne.s   .status
-        cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
-        bls.s   .menu
+        tst.b   POPUP_KIND(a6)
+        beq.s   .status
         movem.l (sp)+,d4-d7/a2-a4
-        bra     dialog_present                 ; save the freshly painted background
-.menu:
-        bsr     popup_draw
+        bra     popup_present
 .status:
         move.l  DRAW_ERROR(a6),d0
         cmpi.l  #ERR_NC,d0
@@ -1485,11 +1490,22 @@ window_sidebar_ink:
         bra     window_ink
 
 ;------------------------------------------------------------------------------
-; window_draw_listing
-; Input: A6 state and a cleared window. Output: visible cached listing.
-; Modifies D0-D7, A0-A3 and CCR. Calls no file I/O.
+; window_draw_listing / window_clear_highlights
+; Input: A6 state. Draw Listing paints all visible rows on a cleared window.
+; Clear Highlights removes only visible picks before replacing the selection.
+; The caller resets the selection count, anchor and offscreen picks.
+; Modifies D0-D7, A0-A3, DRAW_ERROR, TEXT_BUFFER and CCR. No file I/O.
 ;------------------------------------------------------------------------------
 window_draw_listing:
+        moveq   #0,d0
+        bra.s   window_paint_rows
+window_clear_highlights:
+        moveq   #1,d0
+
+; Shared loop with the same contract. Save the highlights-only flag across
+; row formatting, which uses all eight data registers.
+window_paint_rows:
+        move.w  d0,-(sp)
         moveq   #BODY_ROW,d4
         move.l  LIST_FIRST(a6),d5
 .entry:
@@ -1503,11 +1519,23 @@ window_draw_listing:
         bsr     directory_row_at
         move.l  a2,d0
         beq.s   .done
+        tst.w   (sp)
+        beq.s   .paint
+        tst.l   ROW_PICK(a2)
+        ble.s   .advance
+        clr.l   ROW_PICK(a2)
+        btst    #0,d5
+        bne.s   .paint                         ; striped rows fill their own background
+        moveq   #INK_BLACK,d1
+        bsr     window_entry_fill
+.paint:
         bsr.s   window_draw_entry
+.advance:
         addq.w  #1,d4
         addq.l  #1,d5
         bra.s   .entry
 .done:
+        addq.l  #2,sp
         rts
 
 ;------------------------------------------------------------------------------

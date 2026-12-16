@@ -42,14 +42,16 @@ You can also use `EX` directly from the following emulator host drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `16516`
+skip the 30-byte header and save only the program bytes. Specify `16524`
 bytes of dataspace.
 
 The title bar shows the installed version.
 
-Dialogs temporarily save the part of the window they cover. Closing a
-dialog restores that area. If memory is low or the view has changed,
-QL Files redraws the window instead.
+Opening a right-click menu or choosing a command such as **Run with
+Parameters** keeps the listing visible. If there isn't enough memory to
+open a menu, QL Files reports the error in the status bar. Dialogs save
+the area they cover. If that area can't be restored or the listing has
+changed, QL Files redraws the window.
 
 ### Skip devices during startup and refresh
 

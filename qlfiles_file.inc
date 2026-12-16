@@ -136,7 +136,7 @@ file_run_empty:
         lea     empty_command(pc),a1
         bra.s   file_run
 file_run_params:
-        bsr     dialog_close
+        bsr     popup_close
         lea     EDIT_NAME(a6),a1
 file_run:
         lea     ACTION_PATH(a6),a0

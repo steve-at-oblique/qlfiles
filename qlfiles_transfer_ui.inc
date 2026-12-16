@@ -144,7 +144,7 @@ transfer_choose_collision:
 .close:
         clr.l   TRANSFER_FRAME(a6)
         move.l  d0,-(sp)
-        bsr     dialog_close
+        bsr     popup_close
         tst.b   DRAW_PENDING(a6)
         beq.s   .closed
         bsr     window_draw                    ; fallback before resuming transfer
@@ -307,7 +307,7 @@ transfer_dialog_event:
         rts
 .dismiss:
         bsr     transfer_report_free
-        bra     dialog_close
+        bra     popup_close
 
 ;------------------------------------------------------------------------------
 ; transfer_dialog_draw

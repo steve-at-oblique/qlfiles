@@ -53,6 +53,7 @@ IOP_SLNK        equ     $6f
 IOP_PINF        equ     $70
 IOP_RPTR        equ     $71
 IOP_OUTL        equ     $7a
+IOP_SPTR        equ     $7b
 
 ERR_NC          equ     -1
 ERR_IMEM        equ     -3
@@ -102,6 +103,7 @@ PT_STROKE       equ     1
 PT_RELEASE      equ     4
 PT_MOVE         equ     8
 PT_OUTSIDE      equ     16
+PT_INSIDE       equ     32
 KEY_HIT         equ     1
 KEY_DO          equ     2
 KEY_ESCAPE      equ     27
@@ -233,7 +235,7 @@ DRAW_FIELD_BIT  equ     0                       ; edit field only, unless full p
 DRAW_DIALOG_BIT equ     1                       ; dialog changes supersede a field edit
 DRAW_MENU_BIT   equ     2                       ; old and new pointer rows
 DRAW_DEVICES_BIT equ    3                       ; device rows, scrollbar and footer
-DRAW_OPEN_BIT   equ     4                       ; save background and paint a new dialog
+DRAW_OPEN_BIT   equ     4                       ; first paint of a menu or dialog
 
 ; Zero-initialized job-local state addressed through A6. No retained system
 ; pointers. Paths are counted strings. Parent entries are byte lengths into
@@ -414,8 +416,10 @@ MENU_STEP       equ     MENU_HEIGHT+1          ; byte height of one hit area
 MENU_DISABLED   equ     MENU_STEP+1            ; byte mask for unavailable Favorite moves
 MENU_HOT        equ     MENU_DISABLED+1        ; byte pointer row, -1 for none
 MENU_PAINTED    equ     MENU_HOT+1             ; byte last successfully painted highlight
-DIALOG_SAVE     equ     MENU_PAINTED+1         ; long owned PE save area, zero if unavailable
-DIALOG_RECT     equ     DIALOG_SAVE+4          ; saved size and origin in window pixels
-APP_STATE       equ     DIALOG_RECT+RECT_SIZE
+POPUP_SAVE      equ     MENU_PAINTED+1          ; long owned PE save area, zero if unavailable
+POPUP_RECT      equ     POPUP_SAVE+4            ; saved size and origin in window pixels
+MENU_OWNER      equ     POPUP_RECT+RECT_SIZE    ; inactive child job, zero when absent
+BROWSER_CH      equ     MENU_OWNER+4            ; primary while WIN_CHANNEL is the menu
+APP_STATE       equ     BROWSER_CH+4
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

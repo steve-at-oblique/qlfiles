@@ -89,7 +89,8 @@ app_main:
 app_exit:
         bsr     config_unlock
         move.l  d0,-(sp)
-        bsr     dialog_discard
+        bsr     menu_drop                       ; also on fatal paint or input errors
+        bsr     popup_discard
         bsr     transfer_report_free
         lea     NEXT_LIST(a6),a2
         bsr     directory_free

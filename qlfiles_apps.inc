@@ -184,7 +184,7 @@ apps_field_address:
 ;------------------------------------------------------------------------------
 apps_event:
         cmpi.b  #KEY_ESCAPE,d6
-        beq     dialog_close
+        beq     popup_close
         cmpi.b  #KEY_HIT,d6
         bne.s   .return
         moveq   #1,d1
@@ -255,7 +255,7 @@ apps_click:
         cmpi.w  #FORM_ROWS,d5
         bhs.s   .done
         bsr     dialog_button
-        bmi     dialog_close
+        bmi     popup_close
         bne     apps_submit
         cmpi.w  #POP_OPEN_WITH,d7
         beq     with_click
@@ -486,7 +486,7 @@ apps_submit:
         bsr     association_validate
         tst.l   d0
         bne.s   .invalid
-        bsr     dialog_close
+        bsr     popup_close
         lea     OPEN_PROGRAM(a6),a0
         bsr     association_launch
         tst.l   d0
@@ -513,7 +513,7 @@ apps_save:
         cmpi.w  #POP_OPEN_WITH,d7
         beq.s   .done                          ; closed before launch, status in footer
         tst.l   d0
-        beq     dialog_close
+        beq     popup_close
         lea     apps_duplicate(pc),a0
         cmpi.l  #ERR_FEX,d0
         beq.s   apps_message
