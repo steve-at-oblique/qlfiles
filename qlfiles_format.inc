@@ -107,7 +107,10 @@ format_error_reason:
         beq     .done
         lea     error_in_use(pc),a0
         cmpi.l  #ERR_FDIU,d0
-        beq.s   .done
+        beq     .done
+        lea     error_config_invalid(pc),a0
+        cmpi.l  #CONFIG_INVALID,d0
+        beq     .done
         lea     error_not_empty(pc),a0
         cmpi.l  #DELETE_NOT_EMPTY,d0
         beq.s   .done
@@ -171,6 +174,11 @@ error_exists:
 error_in_use:
         dc.w    .end-error_in_use-2
         dc.b    'File or device in use.'
+.end:
+        even
+error_config_invalid:
+        dc.w    .end-error_config_invalid-2
+        dc.b    'Check JSON. Saving paused.'
 .end:
         even
 error_not_empty:

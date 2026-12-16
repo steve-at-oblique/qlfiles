@@ -18,7 +18,13 @@ the display allows it.
 
 ## Install and start
 
-Download [qlfiles](bin/qlfiles) and place it on a device your QL can access.
+Download [qlfiles_zip](bin/qlfiles_zip), a ZIP archive created on a
+Sinclair QL. Use QL Unzip on your QL to extract `qlfiles` with its
+executable type and dataspace intact. If you extract it to
+`WIN1_`, start it with `EX win1_qlfiles`.
+
+Alternatively, download [qlfiles](bin/qlfiles) and place it on a device
+your QL can access.
 The download already includes a 30-byte Q-emuLator-style QDOS file header
 with the executable type and dataspace. The SNL driver reads this header.
 With QLbits installed, you can copy the file from `SNL1_` to `WIN1_` and
@@ -35,11 +41,9 @@ You can also use `EX` directly from the following emulator host drives.
 - SMSQmulator recognizes it through `SFA` drives.
 - QPC2 v5 recognizes it through `DOS` drives.
 
-If you need to create a native executable with `SEXEC`, use the program bytes
-after the 30-byte header. Specify `16504` bytes of dataspace for QL Files
-1.5.10 and 1.5.11, `16486` for 1.5.6 through 1.5.9, `16488` for 1.5.5,
-`16484` for 1.5.0 through 1.5.4,
-`11516` for 1.4.0 or `11428` for versions 1.0.0 through 1.3.4.
+If you use `SEXEC` to create a native executable from the direct download,
+skip the 30-byte header and save only the program bytes. Specify `16504`
+bytes of dataspace.
 
 The title bar shows the installed version.
 
@@ -280,8 +284,9 @@ program. Only a filename, suffix or type rule can override **Run** for
 an executable.
 
 Use **[<]** and **[>]** in the **File associations** title bar to find a
-rule. Each program shares an outline with its **Args** field. Click a field
-or use Tab, Up or Down to move between fields. Click **[OK]** or press
+rule. **3/8** means you're editing the third of eight saved rules. **New**
+marks an unsaved rule. Each program shares an outline with its **Args** field.
+Click a field or use Tab, Up or Down to move between fields. Click **[OK]** or press
 Return to save. **[Cancel]**, the dialog's **[X]** and Escape discard edits.
 Click **[Remove]** twice to delete a saved rule. If another window changed
 the same rule, reopen **[Apps]** to review the current settings.
@@ -324,9 +329,18 @@ without launching or saving.
 
 You can also edit `config_json` in a text editor. For an installation at
 `win1_qlfiles`, the file is `win1_qlfilescfg_config_json`. Back it up first
-and close QL Files windows sharing that file while you edit. A syntax error
-can cause QL Files to load defaults and a later settings change can overwrite
-the file.
+and avoid changing settings in QL Files while editing the file. Close any
+windows running versions before 1.5.12, which can overwrite a malformed file.
+
+If you see **Check JSON. Saving paused.**, QL Files has left your settings
+file untouched. You can keep browsing with defaults. Check the file for
+typos, unsupported fields or excessive length. Correct it or restore your
+backup, then press **F5** in each open window to reload the settings.
+Repeat any settings changes you tried to save while the warning was active.
+
+If a save fails while you're editing a rule in **[Apps]**, the dialog keeps
+your edits. **Draft** appears if the saved position is no longer available.
+After repairing the file, click **[OK]** to retry, or cancel and press **F5**.
 
 Here is a minimal example. In an existing file, add or update just the
 `associations` array inside the outer braces. Keep the other settings and

@@ -523,6 +523,9 @@ apps_save:
         lea     apps_conflict(pc),a0
         cmpi.l  #RULE_CHANGED,d0
         beq.s   apps_message
+        lea     error_config_invalid(pc),a0
+        cmpi.l  #CONFIG_INVALID,d0
+        beq.s   apps_message
         lea     apps_save_failed(pc),a0
         bra.s   apps_message
 
@@ -668,6 +671,10 @@ apps_page_label:
         beq.s   .new
         moveq   #0,d0
         move.w  APPS_INDEX(a6),d0
+        ; A failed save can leave a draft open after the shared table
+        ; shrank or failed validation. Never display a position like 1/0.
+        cmp.w   RULE_COUNT(a6),d0
+        bhs.s   .draft
         addq.w  #1,d0
         bsr     format_uint
         move.b  #'/',(a1)+
@@ -675,8 +682,12 @@ apps_page_label:
         move.w  RULE_COUNT(a6),d0
         bsr     format_uint
         bra.s   .pad
+.draft:
+        lea     apps_draft_text(pc),a0
+        bra.s   .label
 .new:
         lea     apps_new_text(pc),a0
+.label:
         bsr     file_property_prefix
 .pad:
         lea     TEXT_BUFFER+APPS_PREV_COL-APPS_NUMBER_COL(a6),a0
@@ -768,6 +779,8 @@ apps_title:     dc.w    17
                 dc.b    'File associations',0
 apps_new_text:  dc.w    3
                 dc.b    'New',0
+apps_draft_text: dc.w   5
+                dc.b    'Draft',0
 apps_controls:  dc.w    APPS_REMOVE_COL-APPS_PREV_COL
                 dc.b    '[<] [>] [New] '
 apps_remove:    dc.b    '[Remove]'

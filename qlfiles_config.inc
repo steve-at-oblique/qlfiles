@@ -199,6 +199,12 @@ config_reload_devices:
         bsr     devices_refresh
         move.l  (sp)+,d0
         bne     config_status
+        ; With no open directory, F5 has no listing repaint to clear an
+        ; earlier settings warning. Keep any independent discovery error.
+        cmpi.b  #STATUS_PREF_ERR,STATUS_KIND(a6)
+        bne.s   .done
+        clr.b   STATUS_KIND(a6)
+.done:
         rts
 
 ;------------------------------------------------------------------------------
@@ -492,10 +498,11 @@ config_release:
 ;------------------------------------------------------------------------------
 ; config_read
 ; Input: A3 owned JSON buffer, A6 state, shared or exclusive lock if present.
-; Output: D0.L status and D1.B nonzero if the primary is absent. Loads the
-; primary file, or the previous generation
-; if the primary was moved during a failed publication. Missing or corrupt
-; preferences use defaults. Preserves existing state on an I/O failure.
+; Output: D0.L status and D1.B nonzero if the primary is absent. Load the
+; previous generation only if publication left the primary missing. A bad
+; document gives the browser clean defaults but fails the transaction, so
+; neither startup nor an edit can publish defaults over recoverable data.
+; Preserves existing state on an I/O failure.
 ; Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 config_read:
@@ -519,9 +526,7 @@ config_read:
         tst.l   d0
         beq.s   .done
         bsr.s   config_defaults
-        cmpi.l  #ERR_FERR,d0
-        bne.s   .done
-        moveq   #0,d0
+        move.l  #CONFIG_INVALID,d0
 .done:
         moveq   #0,d1
         rts
@@ -588,7 +593,7 @@ config_read_file:
         beq.s   .bad_count
         tst.w   d4
         bne.s   .read
-        moveq   #ERR_ORNG,d5
+        move.l  #CONFIG_INVALID,d5             ; file exceeds the JSON buffer
         bra.s   .close
 .bad_count:
         moveq   #ERR_FERR,d5
