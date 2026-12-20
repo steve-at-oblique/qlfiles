@@ -48,13 +48,14 @@ EX win1_qlfiles
 ```
 
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `16516`
+skip the 30-byte header and save only the program bytes. Specify `19372`
 bytes of dataspace.
 
 ## Browse directories
 
 | To | Action |
 | --- | --- |
+| Open another QL Files window | Press **Ctrl+N** while browsing. The new window starts independently with the same shared settings and no command-line arguments. The original keeps its location and selection. |
 | Open a location | Click a drive in **Devices** or a shortcut in **Favorites**. |
 | Enter a folder | Double-click a row marked **>** or right-click it and choose **Open**. |
 | Go up | Click **^** for the parent folder or click a folder name in the path bar to jump to it. |
@@ -97,10 +98,14 @@ Widen the window to at least 360 pixels to see the time as well as the date.
    also right-click a Device or Favorite and paste there while staying in the
    current directory.
 3. If a destination file already exists, compare **From** (the source) and
-   **To** (the existing file). Choose **[Replace]** or **[Skip]** for this
+   **To** (the existing file). Below each path you'll see the size in bytes
+   and the last update date and time. A dash means the information is
+   unavailable. Choose **[Replace]** or **[Skip]** for this
    file. **[Replace All]** and **[Skip All]** apply to this conflict and
    any that follow in the same paste. **[Cancel]**, **[X]** or Escape
-   stops the remaining work.
+   stops the remaining work. For a single file, skipping or canceling
+   returns you to the browser without a report. Errors still appear, and
+   folder or multi-item pastes still show a summary if you skip or cancel.
 
 After moving items between windows, press **F5** in the source window to
 update its listing.
@@ -174,6 +179,16 @@ errors or **[Done]** to close the report. Earlier deletions still apply.
   or press Return to start the program. Leave **Args** blank to run without
   parameters. Spaces, quotes and letter case are passed through as entered.
   **[Cancel]**, **[X]** and Escape close the dialog without launching.
+- Click **Remember parameters** to save **Args** when the program starts
+  successfully. Next time, press Return to reuse the selected text, type
+  to replace it, or press Left or Right to edit from the start or end.
+- To run with those arguments on double-click, also click **Use these
+  parameters on double-click**. The first menu item becomes **Run with
+  saved parameters**. Choose **Run** for a one-off launch without arguments.
+  Both options start off. Remembering alone keeps your usual double-click action.
+- To forget the arguments, clear **Remember parameters** and launch from
+  the dialog. This also turns off their use on double-click. Canceling or
+  a failed launch leaves both settings unchanged.
 - Programs run as separate jobs with no inherited channels. You can continue
   browsing or close QL Files while a launched program runs.
 - Right-click a single file and choose **Properties** to see its name, full
@@ -251,8 +266,9 @@ Leave a viewer or editor blank to use that program and its arguments
 from the `*` rule. The **Double-click** row chooses what happens when you
 double-click a matching file. **Auto** runs executables and shows the menu for other
 files. **Menu** always asks. **View** or **Edit** opens the corresponding
-program. Only a filename, suffix or type rule can override **Run** for
-an executable.
+program. For executables, a filename, suffix or type rule can override
+**Run**. Enabling **Use these parameters on double-click** takes priority
+over that rule for the individual program.
 
 ### Change or remove a rule
 
@@ -289,14 +305,21 @@ leaves 512 × 384 pixels. You can also select the mode before launching QL Files
 
 QL Files saves your preferences in `qlfilescfg_` beside the executable.
 For example, `EX win1_qlfiles` uses `win1_qlfilescfg_config_json`.
-Install upgrades in the same directory to reuse your settings. Close
-older copies before saving file associations. Versions before 1.5.0
-cannot read settings that contain rules.
+Install upgrades in the same directory to reuse your settings. Close older
+copies before saving changes. Versions earlier than 1.5.0 cannot read file
+associations, and versions earlier than 2.1.0 cannot read saved parameters.
 
-Windows started from the same directory share Favorites, hidden devices
-and file associations. Changes are saved immediately. Press **F5** in
+Windows started from the same directory share Favorites, hidden devices,
+file associations and saved program parameters. Press **F5** in
 other windows to load them. Each window keeps its own location and history.
 You can save up to 32 Favorites and hide up to 64 devices.
+
+QL Files remembers arguments for up to 16 executable paths. Copies in
+different folders can have different arguments. If you move or rename a
+program, the settings stay with its old path. Arguments are stored as
+plain text in `config_json`, so avoid saving passwords. To free a slot
+for a program you no longer have, back up the file and remove its entry
+from the `parameters` array.
 
 ### Edit associations in JSON
 
@@ -352,6 +375,8 @@ Use the device names shown by SMSQ/E, without unit numbers or underscores.
 Names are case-insensitive. If you renamed WIN to SSD, use `ssd`.
 The list applies to automatic checks in that window, including **F5**.
 DEV mappings need an available target. Use `-s dev` to skip alias checks.
+If you need the same exclusions in another window, repeat the `EX`
+command with `-s`. **Ctrl+N** starts with the usual device checks.
 
 QL Files still reads settings beside the executable. Opening a path or
 Favorite manually can still access a skipped drive. Launch without `-s`
@@ -373,6 +398,10 @@ to clear your exclusions. The automatic exclusions still apply.
   literal underscores in their names.
 
 ### A file operation fails
+
+If **Ctrl+N** shows **Run failed**, check that the executable is still at
+its original path. If the launcher did not supply the program's full
+filename to SMSQ/E, start QL Files with `EX` from SuperBASIC.
 
 If a directory fails to open, the previous listing stays visible. Check
 the status bar for the error. If the listing fails to reload after a

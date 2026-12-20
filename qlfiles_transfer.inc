@@ -14,6 +14,10 @@
 TF_SOURCE       equ     0
 TF_DEST         equ     TF_SOURCE+PATH_SIZE
 TF_LIST         equ     TF_DEST+PATH_SIZE       ; owned source listing while descending
+; A regular file never owns a child list. Use those same 16 bytes for
+; two ROW_BYTES/ROW_DATE pairs so recursion needs no additional stack.
+TF_FROM_INFO    equ     TF_LIST
+TF_TO_INFO      equ     TF_FROM_INFO+8
 TF_PARENT       equ     TF_LIST+LIST_SIZE       ; destination directory length
 TF_TYPE         equ     TF_PARENT+2
 TF_SIZE         equ     TF_TYPE+2
@@ -155,7 +159,8 @@ transfer_one:
         bsr     transfer_find_source
         tst.l   d0
         bne     .done
-        move.b  d1,TF_TYPE(a4)
+        move.b  d1,TRANSFER_TYPE_TOP(a6)        ; nested conflicts still belong to a folder
+        bsr     transfer_source_info
         lea     TRANSFER_TARGET(a6),a0
         move.w  (a0),TF_PARENT(a4)
         lea     TF_DEST(a4),a1
@@ -212,6 +217,18 @@ transfer_one:
 .inside:
         move.l  #TRANSFER_INSIDE,d0
         bra.s   .done
+
+;------------------------------------------------------------------------------
+; transfer_source_info
+; Input: A2 source directory row, A4 transfer frame. Output: type and
+; metadata retained across destination scans. Modifies CCR only. For
+; directories app_move_list replaces the metadata before descending.
+;------------------------------------------------------------------------------
+transfer_source_info:
+        move.b  ROW_TYPE(a2),TF_TYPE(a4)
+        move.l  ROW_BYTES(a2),TF_FROM_INFO+ROW_BYTES(a4)
+        move.l  ROW_DATE(a2),TF_FROM_INFO+ROW_DATE(a4)
+        rts
 
 ;------------------------------------------------------------------------------
 ; transfer_try_rename
@@ -364,7 +381,7 @@ transfer_copy_folder:
         bsr     directory_list_row
         move.l  a2,d0
         beq.s   .children_done
-        move.b  ROW_TYPE(a2),TF_TYPE(a4)
+        bsr     transfer_source_info
         lea     TF_SOURCE(a5),a0
         lea     TF_SOURCE(a4),a1
         bsr     transfer_join_row
@@ -567,6 +584,7 @@ transfer_lookup:
 ; transfer_destination
 ; Input: A4 frame with destination and parent length. Output: D0.L
 ; status, A2 zero if absent or a scratch row with the existing type.
+; Saves size and date in TF_TO_INFO before releasing the scanned rows.
 ; Modifies D0-D3, A0-A2 and CCR. An absent name must not redirect into a
 ; different folder or cause MAKE_DIR to absorb other entries.
 ;------------------------------------------------------------------------------
@@ -582,6 +600,8 @@ transfer_destination:
         move.l  a2,d7
         beq.s   .free
         move.b  ROW_TYPE(a2),DIR_BUFFER+ROW_TYPE(a6)
+        move.l  ROW_BYTES(a2),TF_TO_INFO+ROW_BYTES(a4)
+        move.l  ROW_DATE(a2),TF_TO_INFO+ROW_DATE(a4)
 .free:
         lea     NEXT_LIST(a6),a2
         bsr     directory_free

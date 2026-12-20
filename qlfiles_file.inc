@@ -26,11 +26,9 @@ file_activate:
         beq     app_enter
         tst.b   LIST_STALE(a6)
         bne.s   .done
-        move.b  ROW_TYPE(a2),d0
-        bsr     association_resolve
+        bsr     file_resolve_row
         cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
         beq     popup_menu
-        bsr     action_row_path
         bra     file_default_action
 .done:
         rts
@@ -42,11 +40,13 @@ file_activate:
 ; A0-A1 and CCR. The last five commands stay together for every file.
 ;------------------------------------------------------------------------------
 file_menu_prepare:
-        move.b  ROW_TYPE(a2),d0
-        bsr     association_resolve
+        bsr     file_resolve_row
         lea     FILE_MENU_ITEMS(a6),a0
-        ; Only View and Edit need a named shortcut. Run already has its
-        ; own command, and Menu leaves the choice to the user.
+        cmpi.b  #FILE_SAVED,FILE_DEFAULT(a6)
+        bne.s   .role
+        move.b  #FILE_SAVED,(a0)+
+        bra.s   .kind
+.role:
         cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
         bhs.s   .kind
         move.b  #FILE_OPEN,(a0)+
@@ -95,8 +95,7 @@ file_menu_action:
         beq     apps_open_with
         cmpi.b  #FILE_PARAMS,d0
         bne.s   .dispatch
-        clr.w   EDIT_NAME(a6)
-        clr.w   EDIT_CURSOR(a6)
+        bsr     parameters_begin
         move.w  #PARAM_MAX,EDIT_LIMIT(a6)
         moveq   #POP_RUN_PARAMS,d0
         bra     popup_dialog
@@ -106,6 +105,14 @@ file_menu_action:
 file_default_action:
         move.b  FILE_DEFAULT(a6),d0
 file_dispatch:
+        cmpi.b  #FILE_SAVED,d0
+        bne.s   .plain
+        lea     ACTION_PATH(a6),a0
+        bsr     parameters_find
+        bne.s   file_run_empty
+        lea     PARAM_ARGS(a1),a1
+        bra.s   file_run
+.plain:
         cmpi.b  #FILE_RUN,d0
         beq.s   file_run_empty
         bsr.s   file_role_program
@@ -138,6 +145,23 @@ file_run_empty:
 file_run_params:
         bsr     popup_close
         lea     EDIT_NAME(a6),a1
+        lea     ACTION_PATH(a6),a0
+        bsr     file_launch
+        tst.l   d0
+        bne.s   file_launch_result
+        tst.b   PARAM_REMEMBER(a6)
+        bne.s   .save
+        tst.b   PARAM_EXISTED(a6)
+        beq.s   .done
+.save:
+        ; Creating a missing settings directory uses ACTION_PATH as scratch.
+        lea     ACTION_PATH(a6),a0
+        lea     CONFIG_TARGET(a6),a1
+        bsr     transfer_copy_path
+        moveq   #CONFIG_PARAMS,d0
+        bra     config_update
+.done:
+        rts
 file_run:
         lea     ACTION_PATH(a6),a0
         bsr.s   file_launch
@@ -155,6 +179,28 @@ file_launch_result:
         bra     popup_dialog
 .done:
         rts
+
+;------------------------------------------------------------------------------
+; file_new_instance
+; Input: A6 browser state. Output: launches an independent, argument-free
+; copy or displays Run failed. Modifies D0-D3, A0-A1, ACTION_PATH and CCR.
+; HOME identifies the actual executable even after browsing another drive.
+;------------------------------------------------------------------------------
+file_new_instance:
+        lea     ACTION_PATH(a6),a1
+        bsr     config_home_file
+        tst.l   d0
+        bne.s   .missing
+        tst.w   ACTION_PATH(a6)
+        bne     file_run_empty
+        moveq   #ERR_FDNF,d0
+.missing:
+        move.l  d0,-(sp)
+        lea     job_name-2(pc),a0
+        lea     ACTION_PATH(a6),a1
+        bsr     transfer_copy_path
+        move.l  (sp)+,d0
+        bra     file_launch_result
 
 ;------------------------------------------------------------------------------
 ; file_launch
@@ -348,7 +394,7 @@ file_properties:
         clr.l   DIR_BUFFER+HDR_DATE(a6)
 .show:
         move.b  DIR_BUFFER+HDR_TYPE(a6),d0
-        bsr     association_resolve
+        bsr     file_resolve_path
         moveq   #POP_PROPERTIES,d0
         bra     popup_dialog
 
@@ -479,7 +525,12 @@ file_properties_draw:
         bsr     popup_line
         addq.w  #2,d4
         lea     apps_double_click(pc),a1
-        moveq   #PROPERTY_RIGHT,d1
+        moveq   #PROPERTY_RIGHT,d5
+        cmpi.b  #FILE_SAVED,FILE_DEFAULT(a6)
+        bne.s   .caption
+        moveq   #BUTTON_LEFT+BUTTON_WIDTH+2,d5 ; fit full action beside Done
+.caption:
+        move.w  d5,d1
         bsr     dialog_label
 
         moveq   #INK_WHITE,d1
@@ -487,7 +538,8 @@ file_properties_draw:
         moveq   #0,d0
         move.b  FILE_DEFAULT(a6),d0
         bsr     association_action_name
-        moveq   #PROPERTY_RIGHT+14,d1
+        moveq   #13,d1
+        add.w   d5,d1
         bsr     dialog_label
         move.w  POPUP_ROW(a6),d4
         addq.w  #2,d4
@@ -505,7 +557,7 @@ file_properties_draw:
         lea     TEXT_BUFFER(a6),a1
         move.l  HDR_LENGTH(a2),d0
         bsr     format_uint
-        lea     .bytes(pc),a0
+        lea     file_bytes(pc),a0
         moveq   #6,d0
         bsr     bytes_copy
         bsr     file_property_info
@@ -546,10 +598,10 @@ file_properties_draw:
 .backup:
         dc.w    6
         dc.b    'Backup'
-.bytes: dc.b    ' bytes'
 .missing:
         dc.w    1
         dc.b    '-',0
+file_bytes: dc.b ' bytes'
 
 ;------------------------------------------------------------------------------
 ; file_property_number / file_property_date / file_property_info
@@ -615,3 +667,127 @@ properties_error_label: dc.w 22
                         dc.b 'Cannot read properties'
 error_file_not_exec: dc.w 26
                      dc.b 'File is not a QDOS program'
+
+;------------------------------------------------------------------------------
+; file_resolve_row / file_resolve_path
+; Input: A2 selected row, or D0.B header type with ACTION_PATH already set.
+; Output: A6 physical path, roles and effective default. Modifies D0-D3,
+; A0-A1 and CCR. Only executable rows can override an association.
+;------------------------------------------------------------------------------
+file_resolve_row:
+        bsr     action_row_path
+        move.b  ROW_TYPE(a2),d0
+file_resolve_path:
+        move.w  d0,-(sp)
+        bsr     association_resolve
+        move.w  (sp)+,d0
+        cmpi.b  #TYPE_EXEC,d0
+        bne.s   .done
+        lea     ACTION_PATH(a6),a0
+        bsr.s   parameters_find
+        bne.s   .done
+        tst.b   PARAM_AUTO(a1)
+        beq.s   .done
+        move.b  #FILE_SAVED,FILE_DEFAULT(a6)
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; parameters_find
+; Input: A0 counted full path, A6 state. Output: Z set and A1 matching
+; record, or Z clear and A1 just past the populated records. Modifies
+; D0-D3, A0-A1 and CCR. Use the browser's case-insensitive name comparison.
+;------------------------------------------------------------------------------
+parameters_find:
+        movem.l d4/a2-a3,-(sp)
+        movea.l a0,a3
+        lea     PARAM_TABLE(a6),a2
+        move.w  PARAM_COUNT(a6),d4
+        bra.s   .test
+.next:
+        movea.l a3,a0
+        movea.l a2,a1
+        bsr     counted_name_equal
+        tst.l   d0
+        beq.s   .done
+        adda.w  #PARAM_SIZE,a2
+.test:
+        dbra    d4,.next
+        moveq   #1,d0
+.done:
+        movea.l a2,a1
+        movem.l (sp)+,d4/a2-a3
+        rts
+
+;------------------------------------------------------------------------------
+; parameters_begin
+; Input: A6 ACTION_PATH. Output: draft flags and selected argument text
+; with cursor at the start. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+parameters_begin:
+        clr.l   PARAM_REMEMBER(a6)
+        clr.w   EDIT_NAME(a6)
+        clr.w   EDIT_CURSOR(a6)
+        lea     ACTION_PATH(a6),a0
+        bsr.s   parameters_find
+        bne.s   .done
+        st      PARAM_EXISTED(a6)
+        move.b  #1,PARAM_REMEMBER(a6)
+        move.b  PARAM_AUTO(a1),PARAM_DOUBLE(a6)
+        lea     PARAM_ARGS(a1),a0
+        tst.w   (a0)
+        beq.s   .done
+        st      PARAM_SELECTED(a6)
+        lea     EDIT_NAME(a6),a1
+        bra     transfer_copy_path
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; parameters_apply
+; Input: A6 draft, CONFIG_TARGET and latest preferences under config_update's
+; exclusive lock. Output: D0.L status, updated table. Modifies D0-D3,
+; A0-A1 and CCR. Fill a removed slot with the last record. Order is private.
+;------------------------------------------------------------------------------
+parameters_apply:
+        ; Accept only paths the settings decoder can read back.
+        lea     CONFIG_TARGET(a6),a0
+        bsr     clipboard_validate
+        tst.l   d0
+        bmi.s   .return
+        lea     CONFIG_TARGET(a6),a0
+        bsr     parameters_find
+        beq.s   .existing
+        tst.b   PARAM_REMEMBER(a6)
+        beq.s   .done
+        cmpi.w  #PARAM_SLOTS,PARAM_COUNT(a6)
+        bhs.s   .full
+        addq.w  #1,PARAM_COUNT(a6)
+        move.l  a1,-(sp)
+        lea     CONFIG_TARGET(a6),a0
+        bsr     transfer_copy_path
+        movea.l (sp)+,a1
+        bra.s   .save
+.existing:
+        tst.b   PARAM_REMEMBER(a6)
+        bne.s   .save
+        subq.w  #1,PARAM_COUNT(a6)
+        move.w  PARAM_COUNT(a6),d0
+        mulu    #PARAM_SIZE,d0
+        lea     PARAM_TABLE(a6),a0
+        adda.w  d0,a0
+        move.w  #PARAM_SIZE,d0
+        bsr     bytes_copy
+        bra.s   .done
+.save:
+        move.b  PARAM_DOUBLE(a6),PARAM_AUTO(a1)
+        lea     PARAM_ARGS(a1),a1
+        lea     EDIT_NAME(a6),a0
+        bsr     transfer_copy_path
+.done:
+        moveq   #0,d0
+        rts
+.full:
+        moveq   #ERR_ORNG,d0
+.return:
+        rts

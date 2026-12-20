@@ -419,14 +419,7 @@ directory_complete_sizes:
         lea     ROW_NAME(a4),a0
         bsr     bytes_copy
         lea     DIR_BUFFER(a6),a0
-        lea     DIR_BUFFER+PATH_SIZE(a6),a1
-        moveq   #HDR_NAME,d2
-        bsr.s   directory_read_header
-        tst.l   d0
-        bne.s   .advance
-        cmpi.w  #4,d1
-        blo.s   .advance
-        move.l  DIR_BUFFER+PATH_SIZE(a6),d0
+        bsr.s   directory_payload_size
         move.l  d0,ROW_BYTES(a4)
         cmpi.l  #SIZE_UNKNOWN,d0
         beq.s   .advance
@@ -441,6 +434,26 @@ directory_complete_sizes:
 .done:
         move.l  d5,d1
         movem.l (sp)+,d4-d5/a4
+        rts
+
+;------------------------------------------------------------------------------
+; directory_payload_size
+; Input: A0 counted path, A6 state. Output: D0.L payload length or
+; SIZE_UNKNOWN if the driver cannot supply it. Modifies D0-D3, A0-A1,
+; DIR_BUFFER after the path scratch area and CCR. No retained channel.
+;------------------------------------------------------------------------------
+directory_payload_size:
+        lea     DIR_BUFFER+PATH_SIZE(a6),a1
+        moveq   #HDR_NAME,d2
+        bsr.s   directory_read_header
+        tst.l   d0
+        bne.s   .unknown
+        cmpi.w  #4,d1
+        blo.s   .unknown
+        move.l  DIR_BUFFER+PATH_SIZE(a6),d0
+        rts
+.unknown:
+        moveq   #SIZE_UNKNOWN,d0
         rts
 
 ;------------------------------------------------------------------------------

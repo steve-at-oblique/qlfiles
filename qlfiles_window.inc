@@ -831,6 +831,11 @@ window_event:
 .drag_check:
         tst.b   SCROLL_DRAG(a6)
         bne     .drag
+        cmpi.b  #KEY_CTRL_N,d6
+        bne.s   .refresh_test
+        bsr     file_new_instance
+        bra     .continue
+.refresh_test:
         cmpi.b  #KEY_F5,d6
         beq     .refresh
         cmpi.b  #KEY_UP,d6

@@ -38,11 +38,15 @@ POP_APPS        equ     24
 POP_OPEN_WITH   equ     25
 
 MENU_COLS       equ     25
+SAVED_MENU_COLS equ     BUTTON_LEFT+25+1       ; Run with saved parameters
+REMEMBER_ROW    equ     6
+DOUBLE_ROW      equ     REMEMBER_ROW+1
 EDIT_ROW        equ     2
 FORM_COLS       equ     MIN_COLS
 COMPACT_ROWS    equ     8
 CONTEXT_ROW     equ     EDIT_ROW+2              ; context path precedes the field
 CONTEXT_ROWS    equ     COMPACT_ROWS+2
+DETAIL_ROWS     equ     CONTEXT_ROWS+2          ; parameters and file conflicts
 SINGLE_INSET    equ     FORM_COLS-4-(PATH_MAX+1)
 APPS_INSET      equ     8                       ; field starts after label
 APPS_EDIT_COLS  equ     FORM_COLS-APPS_INSET-4
@@ -98,7 +102,16 @@ popup_position_menu:
         move.w  POINTER+PP_X(a6),d0
         divu    #CHAR_W,d0
         move.w  WIN_COLS(a6),d1
-        subi.w  #MENU_COLS,d1
+        moveq   #MENU_COLS,d2
+        cmpi.b  #POP_MENU_ONE,POPUP_KIND(a6)
+        bne.s   .width
+        cmpi.b  #FILE_SAVED,FILE_DEFAULT(a6)
+        bne.s   .width
+        moveq   #SAVED_MENU_COLS,d2
+.width:
+        sub.w   d2,d1
+        mulu    #CHAR_W,d2
+        move.w  d2,MENU_PIXELS(a6)
         cmp.w   d1,d0
         bls.s   .column
         move.w  d1,d0
@@ -168,6 +181,11 @@ popup_dialog_rows:
         cmpi.b  #POP_APPS,POPUP_KIND(a6)
         bhs.s   .done
         cmpi.b  #POP_PROPERTIES,POPUP_KIND(a6)
+        beq.s   .done
+        moveq   #DETAIL_ROWS,d0
+        cmpi.b  #POP_TRANSFER_COLLISION,POPUP_KIND(a6)
+        beq.s   .done
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
         beq.s   .done
         moveq   #COMPACT_ROWS,d0
         cmpi.b  #POP_RUN_ERROR,POPUP_KIND(a6)
@@ -402,20 +420,45 @@ popup_event:
 .devices:
         bsr     devices_refresh
         bra     .done
+.option:
+        subi.w  #BUTTON_LEFT,d4
+        cmpi.w  #REMEMBER_ROW,d5
+        bne.s   .double
+        cmpi.w  #REMEMBER_COLS,d4
+        bhs     .done
+        eori.b  #1,PARAM_REMEMBER(a6)
+        clr.b   PARAM_DOUBLE(a6)
+        bra.s   .options_changed
+.double:
+        cmpi.w  #DOUBLE_COLS,d4
+        bhs     .done
+        tst.b   PARAM_REMEMBER(a6)
+        beq     .done
+        eori.b  #1,PARAM_DOUBLE(a6)
+.options_changed:
+        bset    #DRAW_DIALOG_BIT,DRAW_PENDING(a6)
+        bra     .done
 .name_key:
         cmpi.b  #KEY_HIT,d6
-        bne.s   .name_enter
+        bne     .name_enter
         moveq   #1,d1
         bsr     window_keyrow
         btst    #6,d1                         ; PE maps Space to Hit
         beq.s   .name_click
         moveq   #' ',d6
-        bra.s   .edit_key
+        bra     .edit_key
 .name_click:
         bsr     popup_cell
         bsr     dialog_button
         bmi     .dismiss
         bne     .primary
+        cmpi.w  #POP_RUN_PARAMS,d7
+        bne.s   .field_click
+        cmpi.w  #REMEMBER_ROW,d5
+        beq     .option
+        cmpi.w  #DOUBLE_ROW,d5
+        beq     .option
+.field_click:
         bsr     dialog_edit_row
         cmp.w   d0,d5
         bne     .done
@@ -428,8 +471,14 @@ popup_event:
         bls.s   .place_cursor
         move.w  EDIT_NAME(a6),d4
 .place_cursor:
+        tst.b   PARAM_SELECTED(a6)
+        beq.s   .compare
+        clr.b   PARAM_SELECTED(a6)
+        bra.s   .position
+.compare:
         cmp.w   EDIT_CURSOR(a6),d4
         beq     .done
+.position:
         move.w  d4,EDIT_CURSOR(a6)
         bset    #DRAW_FIELD_BIT,DRAW_PENDING(a6)
         bra     .done
@@ -544,11 +593,19 @@ popup_edit_key:
         cmpi.b  #KEY_DELETE_RIGHT,d6
         beq.s   .delete
         cmpi.b  #' ',d6
-        blo.s   .done
+        blo     .done
         cmpi.b  #$bf,d6
-        bhi.s   .done
+        bhi     .done
+        ; A selected command always starts at cursor zero. Replace it even
+        ; when all 127 bytes were occupied.
+        tst.b   PARAM_SELECTED(a6)
+        beq.s   .insert
+        clr.b   PARAM_SELECTED(a6)
+        clr.w   EDIT_NAME(a6)
+        moveq   #0,d2
+.insert:
         cmp.w   EDIT_LIMIT(a6),d2
-        bhs.s   .done
+        bhs     .done
         ; Open one byte at the caret by moving the overlapping suffix backwards.
         lea     EDIT_NAME+2(a6),a0
         lea     (a0,d2.w),a1
@@ -563,20 +620,35 @@ popup_edit_key:
         move.b  d6,(a0,d1.w)
         addq.w  #1,EDIT_NAME(a6)
 .right:
+        tst.b   PARAM_SELECTED(a6)
+        beq.s   .advance
+        move.w  d2,d1
+        bra.s   .save_cursor
+.advance:
         cmp.w   EDIT_NAME(a6),d1
         bhs.s   .done
         addq.w  #1,d1
         bra.s   .save_cursor
 .left:
+        tst.b   PARAM_SELECTED(a6)
+        bne.s   .save_cursor
         tst.w   d1
         beq.s   .done
         subq.w  #1,d1
         bra.s   .save_cursor
 .rub_out:
+        tst.b   PARAM_SELECTED(a6)
+        bne.s   .erase
         tst.w   d1
         beq.s   .done
         subq.w  #1,d1
 .delete:
+        tst.b   PARAM_SELECTED(a6)
+        beq.s   .character
+.erase:
+        clr.w   EDIT_NAME(a6)
+        bra.s   .save_cursor
+.character:
         cmp.w   d2,d1
         bhs.s   .done
         subq.w  #1,d2
@@ -588,6 +660,7 @@ popup_edit_key:
         sub.w   d1,d0
         bsr     bytes_copy
 .save_cursor:
+        clr.b   PARAM_SELECTED(a6)
         move.w  d1,EDIT_CURSOR(a6)
         bset    #DRAW_FIELD_BIT,DRAW_PENDING(a6)
 .done:
@@ -632,7 +705,7 @@ popup_present:
         lea     POPUP_RECT(a6),a1
         cmpi.b  #POP_MENU_LAST,POPUP_KIND(a6)
         bhi.s   .dialog
-        move.w  #MENU_WIDTH,RECT_W(a1)
+        move.w  MENU_PIXELS(a6),RECT_W(a1)
         moveq   #0,d0
         move.b  MENU_HEIGHT(a6),d0             ; includes frame and group dividers
         bra.s   .rectangle
@@ -684,6 +757,7 @@ popup_save:
 ; Modifies D0-D3, A0-A1, CCR and paint state.
 ;------------------------------------------------------------------------------
 popup_close:
+        clr.b   PARAM_SELECTED(a6)
         clr.b   POPUP_KIND(a6)
         tst.b   DRAW_PENDING(a6)
         bmi.s   popup_discard
@@ -883,6 +957,11 @@ popup_draw_edit:
         mulu    #CHAR_W,d0
         move.w  d0,d3
         bsr     window_stripe
+        tst.b   PARAM_SELECTED(a6)
+        beq.s   .single
+        bsr     dialog_inverse
+        bra     popup_edit_line
+.single:
         moveq   #INK_WHITE,d1
         bsr     window_ink
         bsr     popup_edit_line

@@ -15,7 +15,7 @@ CHOICE_REPLACE_ALL equ   2
 CHOICE_SKIP     equ     3
 CHOICE_SKIP_ALL equ     4
 CHOICE_CANCEL   equ     5
-CHOICE_BUTTON_ROW equ   CONTEXT_ROWS-FORM_FOOT_ROWS
+CHOICE_BUTTON_ROW equ   DETAIL_ROWS-FORM_FOOT_ROWS
 CHOICE_ALL_ROW  equ     CHOICE_BUTTON_ROW-2
 REPLACE_ALL_COL equ     24
 SKIP_ALL_COL    equ     FORM_COLS-BUTTON_LEFT-10
@@ -102,9 +102,23 @@ transfer_status_text:
 ;------------------------------------------------------------------------------
 transfer_choose_collision:
         cmpi.b  #CHOICE_REPLACE_ALL,TRANSFER_POLICY(a6)
-        beq.s   .replace
+        beq     .replace
         cmpi.b  #CHOICE_SKIP_ALL,TRANSFER_POLICY(a6)
-        beq.s   .skip
+        beq     .skip
+        ; Transfer scans omit header probes. Resolve short driver records
+        ; only for this pair, once, before the modal wait and any redraws.
+        cmpi.l  #SIZE_UNKNOWN,TF_FROM_INFO+ROW_BYTES(a4)
+        bne.s   .destination
+        lea     TF_SOURCE(a4),a0
+        bsr     directory_payload_size
+        move.l  d0,TF_FROM_INFO+ROW_BYTES(a4)
+.destination:
+        cmpi.l  #SIZE_UNKNOWN,TF_TO_INFO+ROW_BYTES(a4)
+        bne.s   .prompt
+        lea     TF_DEST(a4),a0
+        bsr     directory_payload_size
+        move.l  d0,TF_TO_INFO+ROW_BYTES(a4)
+.prompt:
         move.l  a4,TRANSFER_FRAME(a6)          ; both paths live through the modal wait
         clr.b   TRANSFER_CHOICE(a6)
         moveq   #POP_TRANSFER_COLLISION,d0
@@ -177,12 +191,20 @@ transfer_report:
         st      DRAW_PENDING(a6)               ; remove progress even for a sidebar-only paste
         move.l  TRANSFER_ERROR(a6),d0
         or.l    TRANSFER_FAILED(a6),d0
-        or.l    TRANSFER_OMIT(a6),d0
+        bne.s   .open
+        ; A deliberate skip or cancel needs no confirmation for one file.
+        ; A folder or batch may already have copied other files.
+        cmpi.l  #1,CLIP_TOTAL(a6)
+        bne.s   .summary
+        cmpi.b  #TYPE_DIR,TRANSFER_TYPE_TOP(a6)
+        bne.s   .done
+.summary:
+        tst.l   TRANSFER_OMIT(a6)
         bne.s   .open
         tst.b   TRANSFER_STOP(a6)
         bne.s   .open
-        bsr     transfer_report_free
-        rts
+.done:
+        bra     transfer_report_free
 .open:
         moveq   #-1,d0
         move.l  d0,TRANSFER_PAGE(a6)
@@ -322,13 +344,17 @@ transfer_dialog_draw:
         lea     replace_button(pc),a2
         bsr     dialog_frame
         movea.l TRANSFER_FRAME(a6),a2
+        addq.w  #2,d4
         lea     TF_SOURCE(a2),a0
         lea     .from(pc),a1
-        bsr     dialog_context
+        bsr     dialog_path_row
+        lea     TF_FROM_INFO(a2),a0
+        bsr     transfer_file_details
         lea     TF_DEST(a2),a0
         lea     .to(pc),a1
         bsr     dialog_path_row
-        addq.w  #CHOICE_ALL_ROW-CONTEXT_ROW,d4
+        lea     TF_TO_INFO(a2),a0
+        bsr     transfer_file_details
         lea     .remaining(pc),a1
         bsr     popup_line
         lea     replace_all_button(pc),a1
@@ -409,6 +435,45 @@ transfer_dialog_draw:
         dc.b    'Existing files were skipped.'
 .end:
         even
+
+;------------------------------------------------------------------------------
+; transfer_file_details
+; Input: A0 saved ROW_BYTES/ROW_DATE pair, D4.W path row, D6.W origin,
+; A6 state. Output: byte count and update timestamp beneath the path,
+; separator and D4.W advanced to the next section. Modifies D0-D4, A0-A1,
+; TEXT_BUFFER and CCR. A dash distinguishes missing data from a zero size.
+;------------------------------------------------------------------------------
+transfer_file_details:
+        addq.w  #1,d4
+        move.l  ROW_DATE(a0),-(sp)
+        move.l  ROW_BYTES(a0),d0
+        lea     TEXT_BUFFER(a6),a1
+        cmpi.l  #SIZE_UNKNOWN,d0
+        beq.s   .unknown
+        bsr     format_size
+        lea     file_bytes(pc),a0
+        moveq   #6,d0
+        bsr     bytes_copy
+        bra.s   .size
+.unknown:
+        move.b  #'-',(a1)+
+.size:
+        moveq   #BUTTON_LEFT+SINGLE_INSET,d1
+        bsr     dialog_buffer
+        lea     TEXT_BUFFER(a6),a1
+        move.l  (sp)+,d0
+        beq.s   .missing
+        bsr     format_timestamp
+        bra.s   .date
+.missing:
+        move.b  #'-',(a1)+
+.date:
+        moveq   #FORM_COLS-BUTTON_LEFT-TIMESTAMP_WIDTH,d1
+        bsr     dialog_buffer
+        addq.w  #1,d4
+        bsr     dialog_rule
+        addq.w  #1,d4
+        rts
 
 ;------------------------------------------------------------------------------
 ; transfer_limit_report_path

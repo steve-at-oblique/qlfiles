@@ -15,8 +15,6 @@ MENU_ROOMY      equ     16
 MENU_COMPACT    equ     12
 MENU_MARGIN     equ     4                       ; includes the frame
 MENU_GAP        equ     4                       ; includes a one-pixel rule
-MENU_WIDTH      equ     MENU_COLS*CHAR_W
-MENU_INNER      equ     MENU_WIDTH-2*FRAME_WIDTH
 MENU_TAIL       equ     5                       ; Cut, Copy, Rename, Delete, Properties
 
 ;------------------------------------------------------------------------------
@@ -115,7 +113,7 @@ menu_pointer:
         mulu    #CHAR_W,d0
         move.w  POINTER+PP_X(a6),d1           ; -1 outside the browser clears hover
         sub.w   d0,d1
-        cmpi.w  #MENU_WIDTH,d1
+        cmp.w   MENU_PIXELS(a6),d1
         bhs.s   .clear
         move.w  POPUP_ROW(a6),d0
         mulu    #CHAR_H,d0
@@ -125,8 +123,10 @@ menu_pointer:
         move.b  MENU_HEIGHT(a6),d0
         cmp.w   d0,d2
         bhs.s   .clear
-        subi.w  #FRAME_WIDTH,d1
-        cmpi.w  #MENU_INNER,d1
+        cmpi.w  #FRAME_WIDTH,d1
+        blo.s   .gap
+        addq.w  #FRAME_WIDTH,d1
+        cmp.w   MENU_PIXELS(a6),d1
         bhs.s   .gap
         lea     MENU_TOPS(a6),a0
         moveq   #0,d5
@@ -166,14 +166,15 @@ menu_draw:
         moveq   #0,d5
         moveq   #0,d0
         moveq   #INK_GREEN,d1
-        move.w  #MENU_WIDTH,d2
+        move.w  MENU_PIXELS(a6),d2
         moveq   #0,d3
         move.b  MENU_HEIGHT(a6),d3
         bsr     dialog_block
         moveq   #FRAME_WIDTH,d5
         moveq   #FRAME_WIDTH,d0
         moveq   #INK_BLACK,d1
-        move.w  #MENU_INNER,d2
+        move.w  MENU_PIXELS(a6),d2
+        subq.w  #2*FRAME_WIDTH,d2
         moveq   #0,d3
         move.b  MENU_HEIGHT(a6),d3
         subq.w  #2*FRAME_WIDTH,d3
@@ -189,7 +190,8 @@ menu_draw:
         subq.w  #MENU_GAP/2,d5
         moveq   #CHAR_W,d0
         moveq   #INK_GREEN,d1
-        move.w  #MENU_WIDTH-2*CHAR_W,d2
+        move.w  MENU_PIXELS(a6),d2
+        subi.w  #2*CHAR_W,d2
         moveq   #1,d3
         bsr     dialog_block
 .label:
@@ -247,7 +249,8 @@ menu_draw_row:
         moveq   #INK_GREEN,d1
 .fill:
         moveq   #FRAME_WIDTH,d0
-        move.w  #MENU_INNER,d2
+        move.w  MENU_PIXELS(a6),d2
+        subq.w  #2*FRAME_WIDTH,d2
         moveq   #0,d3
         move.b  MENU_STEP(a6),d3
         bsr     dialog_block

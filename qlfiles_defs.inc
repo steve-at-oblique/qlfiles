@@ -106,6 +106,7 @@ KEY_HIT         equ     1
 KEY_DO          equ     2
 KEY_ESCAPE      equ     27
 KEY_ENTER       equ     10
+KEY_CTRL_N      equ     14
 KEY_BACKSPACE   equ     8
 KEY_DELETE      equ     127
 KEY_LEFT        equ     $c0
@@ -157,7 +158,8 @@ FILE_CUT        equ     8
 FILE_COPY       equ     9
 FILE_RENAME     equ     10
 FILE_DELETE     equ     11
-FILE_OPEN       equ     12                      ; dynamic label supplied by file_menu_label
+FILE_SAVED      equ     12
+FILE_OPEN       equ     15                      ; dynamic label supplied by file_menu_label
 FOLDER_OPEN     equ     13
 FOLDER_FAVORITE equ     14
 
@@ -372,7 +374,8 @@ TRANSFER_TICK   equ     TRANSFER_BYTES+4       ; long bytes until next progress 
 TRANSFER_NEXT   equ     TRANSFER_TICK          ; after copy, next report index or -1
 TRANSFER_WORK   equ     TRANSFER_TICK+4        ; long owned file-copy workspace
 TRANSFER_STOP   equ     TRANSFER_WORK+4        ; byte user canceled batch
-FILE_SIZE_CHARS equ     TRANSFER_STOP+2        ; word formatted maximum for current listing
+TRANSFER_TYPE_TOP equ   TRANSFER_STOP+1        ; byte current top-level source type
+FILE_SIZE_CHARS equ     TRANSFER_TYPE_TOP+1        ; word formatted maximum for current listing
 SELECT_NAME     equ     FILE_SIZE_CHARS+2      ; counted display name when one row is selected
 TRANSFER_LIMIT_PATH equ SELECT_NAME+2+NAME_MAX ; PATH_SIZE, first blocked child per item
 TRANSFER_LIMIT_REPORTS equ TRANSFER_LIMIT_PATH+PATH_SIZE ; LIST_SIZE, owned report details
@@ -416,6 +419,20 @@ MENU_HOT        equ     MENU_DISABLED+1        ; byte pointer row, -1 for none
 MENU_PAINTED    equ     MENU_HOT+1             ; byte last successfully painted highlight
 POPUP_SAVE      equ     MENU_PAINTED+1          ; long owned PE save area, zero if unavailable
 POPUP_RECT      equ     POPUP_SAVE+4            ; saved size and origin in window pixels
-APP_STATE       equ     POPUP_RECT+RECT_SIZE
+MENU_PIXELS     equ     POPUP_RECT+RECT_SIZE    ; word current menu width
+
+; Each saved command belongs to one full executable path. The dialog draft
+; stays outside the table so a locked configuration reload cannot erase it.
+PARAM_SLOTS     equ     16
+PARAM_ARGS      equ     PATH_SIZE
+PARAM_AUTO      equ     PARAM_ARGS+2+PARAM_MAX+1
+PARAM_SIZE      equ     PARAM_AUTO+2
+PARAM_REMEMBER  equ     MENU_PIXELS+2           ; byte checkbox, zero or one
+PARAM_DOUBLE    equ     PARAM_REMEMBER+1        ; byte checkbox, zero or one
+PARAM_SELECTED  equ     PARAM_DOUBLE+1          ; byte whole field selected
+PARAM_EXISTED   equ     PARAM_SELECTED+1        ; byte entry present on opening
+PARAM_COUNT     equ     PARAM_EXISTED+1         ; word populated entries
+PARAM_TABLE     equ     PARAM_COUNT+2
+APP_STATE       equ     PARAM_TABLE+PARAM_SLOTS*PARAM_SIZE
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

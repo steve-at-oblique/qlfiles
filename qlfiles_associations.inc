@@ -430,7 +430,7 @@ association_field:
 
 ;------------------------------------------------------------------------------
 ; association_action_name
-; Input: D0.W static action FILE_AUTO..FILE_DELETE. Output: A1 counted label.
+; Input: D0.W static action FILE_AUTO..FILE_SAVED. Output: A1 counted label.
 ; Modifies D0, A1 and CCR. The first four labels are also JSON values.
 ;------------------------------------------------------------------------------
 association_action_name:
@@ -444,6 +444,9 @@ association_action_name:
         dc.w    properties_label-.actions,.with-.actions
         dc.w    cut_label-.actions,copy_label-.actions
         dc.w    rename_label-.actions,delete_label-.actions
+        dc.w    .saved-.actions
+.saved: dc.w    25
+        dc.b    'Run with saved parameters',0
 .auto:  dc.w    4
         dc.b    'Auto'
 .view:  dc.w    4

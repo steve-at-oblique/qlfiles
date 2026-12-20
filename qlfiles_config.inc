@@ -14,7 +14,8 @@ SMS_SSJB        equ     $08                     ; suspend the current job
 ; Original settings fit 19,200 bytes. Each rule needs at most 247 bytes
 ; (37 key, two 42-byte paths, two 63-byte templates) escaped up to sixfold,
 ; plus 128 bytes for the default action, keys and punctuation.
-CONFIG_CAP      equ     19200+RULE_MAX*1610
+; Allow six bytes per path and argument byte plus keys and punctuation.
+CONFIG_CAP      equ     19200+RULE_MAX*1610+PARAM_SLOTS*((PATH_MAX+PARAM_MAX)*6+64)
 CONFIG_CHUNK    equ     16384                   ; positive word for I/O and ADDA.W
 HOME_RET_STR    equ     $a100                   ; HOME Thing caller-sized string result
 CONFIG_TRIES    equ     25                      ; one tick per busy retry
@@ -30,6 +31,7 @@ CONFIG_DEVICE_HIDE equ  15
 CONFIG_DEVICE_SHOW equ  16
 CONFIG_RULE_SAVE equ    17
 CONFIG_RULE_DELETE equ  18
+CONFIG_PARAMS   equ     19
 
 ;------------------------------------------------------------------------------
 ; config_locate
@@ -69,12 +71,18 @@ config_locate:
         rts
 
 ;------------------------------------------------------------------------------
-; config_home
+; config_home / config_home_file
 ; Input: A1 PATH_SIZE-byte result buffer. Output: D0.L status and counted
-; home directory on success. Modifies D0-D3, A0-A1 and CCR. Uses the SMSQ/E
-; HOME Thing's GETH extension, then releases its use of the Thing.
+; launch directory (GETH) or full executable name (GETF) on success.
+; Modifies D0-D3, A0-A1 and CCR. Release the HOME Thing after either call.
 ;------------------------------------------------------------------------------
 config_home:
+        move.l  #'GETH',d2
+        bra.s   config_home_query
+config_home_file:
+        move.l  #'GETF',d2
+; Common entry with D2.L HOME extension ID and the same buffer contract.
+config_home_query:
         move.l  a2,-(sp)
         move.l  a1,-(sp)
         move.w  #PATH_SIZE,-(sp)
@@ -82,7 +90,6 @@ config_home:
         move.l  #JOB_CURRENT,-(sp)
         lea     config_home_name(pc),a0
         moveq   #JOB_CURRENT,d1
-        move.l  #'GETH',d2
         moveq   #0,d3
         moveq   #SMS_UTHG,d0
         bsr     thing_call
@@ -289,6 +296,8 @@ config_status:
 ;------------------------------------------------------------------------------
 config_apply:
         move.b  CONFIG_UPDATE(a6),d0
+        cmpi.b  #CONFIG_PARAMS,d0
+        beq     parameters_apply
         cmpi.b  #CONFIG_RULE_SAVE,d0
         bhs     association_apply
         cmpi.b  #CONFIG_DEVICE_HIDE,d0
@@ -542,6 +551,7 @@ config_read:
 ; geometry. Preserves registers, modifies CCR.
 ;------------------------------------------------------------------------------
 config_defaults:
+        clr.w   PARAM_COUNT(a6)
         clr.w   RULE_COUNT(a6)
         clr.w   FAVORITE_COUNT(a6)
         clr.w   HIDDEN_COUNT(a6)

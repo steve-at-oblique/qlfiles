@@ -28,7 +28,7 @@ json_decode:
         beq     .finish
 .member:
         lea     json_fields(pc),a2
-        moveq   #8,d5
+        moveq   #9,d5
         bsr     json_key
         bset    d0,d6
         bne     json_bad
@@ -48,6 +48,11 @@ json_decode:
         bset    #1,PREF_ORIGIN(a6)
         bra.s   .next
 .list:
+        cmpi.w  #8,d4
+        bne.s   .favorites
+        bsr     json_parameters
+        bra.s   .next
+.favorites:
         cmpi.w  #5,d4
         bne.s   .hidden
         bsr     json_favorites
@@ -348,11 +353,18 @@ json_number:
 ; after end quote. Hex returns D0.B nibble. Modifies D0-D3, A0 and CCR.
 ;------------------------------------------------------------------------------
 json_string:
+        bsr.s   json_value_string
+        tst.w   d3
+        beq     json_bad
+        rts
+
+; Same contract as json_string, allowing an empty argument string.
+json_value_string:
         moveq   #'"',d0
         bsr     json_mark
         moveq   #0,d3
 .byte:
-        bsr.s   json_get
+        bsr     json_get
         cmpi.b  #'"',d0
         beq.s   .done
         cmpi.b  #92,d0
@@ -391,8 +403,6 @@ json_string:
         beq     json_bad
         bra.s   .store
 .done:
-        tst.w   d3
-        beq     json_bad
         move.w  d3,(a2)
         move.l  a0,d2
         rts
@@ -414,7 +424,7 @@ json_hex_digit:
 json_fields:
         dc.w    .width-json_keys,.height-json_keys,.x-json_keys,.y-json_keys
         dc.w    .sidebar-json_keys,.favorites-json_keys,.hidden-json_keys
-        dc.w    .associations-json_keys
+        dc.w    .associations-json_keys,.parameters-json_keys
 .width: dc.b    'width',0
 .height: dc.b   'height',0
 .x:     dc.b    'x',0
@@ -423,6 +433,7 @@ json_fields:
 .favorites: dc.b 'favorites',0
 .hidden: dc.b   'hiddenDevices',0
 .associations: dc.b 'associations',0
+.parameters: dc.b 'parameters',0
         even
 json_fav_fields:
         dc.w    .name-json_keys,.path-json_keys
@@ -519,8 +530,12 @@ json_encode:
         bra.s   .hidden
 .finish:
         tst.w   RULE_COUNT(a6)
-        beq.s   .end
+        beq.s   .parameters
         bsr     json_write_associations
+.parameters:
+        tst.w   PARAM_COUNT(a6)
+        beq.s   .end
+        bsr     json_write_parameters
 .end:
         lea     json_end(pc),a2
         bsr.s   json_literal
@@ -632,16 +647,7 @@ json_associations:
         beq.s   .action
         bsr     association_field
         bsr     json_string
-        ; These strings can be displayed directly in the editable fields.
-        move.w  (a2)+,d1
-.check:
-        move.b  (a2)+,d0
-        cmpi.b  #' ',d0
-        blo     json_bad
-        cmpi.b  #127,d0
-        beq     json_bad
-        subq.w  #1,d1
-        bne.s   .check
+        bsr     json_check_edit
         bra.s   .next
 .action:
         lea     TEXT_BUFFER(a6),a2
@@ -760,4 +766,140 @@ json_rule_fields:
 .editor: dc.b   'editor',0
 .eargs: dc.b    'editArgs',0
 .action: dc.b   'default',0
+        even
+
+;------------------------------------------------------------------------------
+; json_check_edit
+; Input: A2 counted string, A5 decoder frame. Reject control characters
+; before direct display in an editor. Modifies D0-D1, A2 and CCR.
+;------------------------------------------------------------------------------
+json_check_edit:
+        move.w  (a2)+,d1
+        bra.s   .count
+.check:
+        move.b  (a2)+,d0
+        cmpi.b  #' ',d0
+        blo     json_bad
+        cmpi.b  #127,d0
+        beq     json_bad
+.count:
+        dbra    d1,.check
+        rts
+
+;------------------------------------------------------------------------------
+; json_parameters
+; Input: A0 array cursor, A4 end, A5 decoder frame, A6 state. Output: A0
+; advanced and validated per-program preferences. Modifies D0-D5, D7,
+; A0-A3 and CCR. Require path and args. Missing doubleClick means off.
+;------------------------------------------------------------------------------
+json_parameters:
+        bsr     json_read_array
+        cmpi.b  #']',d0
+        beq     .done
+.entry:
+        move.w  PARAM_COUNT(a6),d0
+        cmpi.w  #PARAM_SLOTS,d0
+        bhs     json_bad
+        mulu    #PARAM_SIZE,d0
+        lea     PARAM_TABLE(a6),a3
+        adda.w  d0,a3
+        clr.b   PARAM_AUTO(a3)
+        moveq   #0,d7
+        moveq   #'{',d0
+        bsr     json_mark
+.field:
+        lea     .fields(pc),a2
+        moveq   #3,d5
+        bsr     json_key
+        bset    d0,d7
+        bne     json_bad
+        tst.w   d0
+        bne.s   .args
+        movea.l a3,a2
+        moveq   #PATH_MAX,d4
+        bsr     json_string
+        bra.s   .next
+.args:
+        cmpi.w  #1,d0
+        bne.s   .auto
+        lea     PARAM_ARGS(a3),a2
+        moveq   #PARAM_MAX,d4
+        bsr     json_value_string
+        bsr     json_check_edit
+        bra.s   .next
+.auto:
+        bsr     json_number
+        cmpi.w  #1,d0
+        bhi     json_bad
+        move.b  d0,PARAM_AUTO(a3)
+.next:
+        moveq   #'}',d1
+        bsr     json_separator
+        cmpi.b  #',',d0
+        beq     .field
+        andi.w  #3,d7
+        cmpi.w  #3,d7
+        bne     json_bad
+        move.l  a0,-(sp)
+        movea.l a3,a0
+        bsr     clipboard_validate
+        tst.l   d0
+        bmi     json_bad
+        movea.l a3,a0
+        bsr     parameters_find
+        beq     json_bad
+        movea.l (sp)+,a0
+        addq.w  #1,PARAM_COUNT(a6)
+        moveq   #']',d1
+        bsr     json_separator
+        cmpi.b  #',',d0
+        beq     .entry
+.done:
+        rts
+.fields:
+        dc.w    .path-json_keys,.arguments-json_keys,.click-json_keys
+.path:  dc.b    'path',0
+.arguments: dc.b 'args',0
+.click: dc.b    'doubleClick',0
+        even
+
+;------------------------------------------------------------------------------
+; json_write_parameters
+; Input: A0 cursor after previous array items, A6 nonempty parameter table.
+; Output: A0 past last object for json_end. Modifies D0-D3, D5, A0-A3 and CCR.
+;------------------------------------------------------------------------------
+json_write_parameters:
+        lea     .start(pc),a2
+        bsr     json_literal
+        lea     PARAM_TABLE(a6),a3
+        move.w  PARAM_COUNT(a6),d5
+.entry:
+        lea     .path(pc),a2
+        bsr     json_literal
+        movea.l a3,a2
+        bsr     json_encode_string
+        lea     .args(pc),a2
+        bsr     json_literal
+        lea     PARAM_ARGS(a3),a2
+        bsr     json_encode_string
+        lea     .click(pc),a2
+        bsr     json_literal
+        moveq   #'0',d0
+        add.b   PARAM_AUTO(a3),d0
+        move.b  d0,(a0)+
+        move.b  #'}',(a0)+
+        subq.w  #1,d5
+        beq.s   .done
+        move.b  #',',(a0)+
+        adda.w  #PARAM_SIZE,a3
+        bra.s   .entry
+.done:
+        move.b  #10,(a0)+
+        move.b  #' ',(a0)+
+        move.b  #' ',(a0)+
+        rts
+.start: dc.b    '],',10,'  "parameters": [',0
+.path:  dc.b    10,'    {"path": ',0
+.args:  dc.b    ', "args": ',0
+.click: dc.b    ', "doubleClick": ',0
         even

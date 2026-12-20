@@ -519,7 +519,7 @@ dialog_path:
         addq.w  #EDIT_ROW,d4
         lea     dialog_path_label(pc),a1
         lea     .example(pc),a2
-        bra.s   dialog_input
+        bra     dialog_input
 .example:
         dc.w    .end-.example-2
         dc.b    'Example: win1_sources_'
@@ -533,7 +533,7 @@ dialog_parameters:
         bsr     dialog_file
         lea     apps_args(pc),a1
         lea     .hint(pc),a2
-        bra.s   dialog_input
+        bra     dialog_input
 .title: dc.w    19
         dc.b    'Run with Parameters',0
 .run:   dc.w    BUTTON_WIDTH
@@ -555,11 +555,64 @@ dialog_input:
         bsr     popup_draw_edit
         bsr     dialog_white
         addq.w  #2,d4
+        subq.w  #SINGLE_INSET,d6
+        cmpi.b  #POP_RUN_PARAMS,POPUP_KIND(a6)
+        bne.s   .hint
+        lea     .remember(pc),a1
+        move.b  PARAM_REMEMBER(a6),d0
+        bsr.s   .option
+        addq.w  #1,d4
+        lea     .double(pc),a1
+        moveq   #-1,d0
+        tst.b   PARAM_REMEMBER(a6)
+        beq.s   .disabled
+        move.b  PARAM_DOUBLE(a6),d0
+.disabled:
+        bsr.s   .option
+        addq.w  #1,d4
+.hint:
         movea.l a2,a1
         bsr     popup_line
-        subq.w  #SINGLE_INSET,d6
         addq.w  #1,d4
         bra     dialog_rule
+
+; D0.B negative for disabled, zero for clear, positive for checked.
+; A1 counted label, D4/D6 origin. Writes one row, changes D0-D3/A0-A1/CCR.
+.option:
+        move.l  a1,-(sp)
+        tst.b   d0
+        bmi.s   .unavailable
+        beq.s   .empty
+        lea     .checked(pc),a1
+        bra.s   .draw
+.unavailable:
+        lea     .off(pc),a1
+        bra.s   .draw
+.empty:
+        lea     .clear(pc),a1
+.draw:
+        bsr     popup_line
+        movea.l (sp)+,a1
+        moveq   #BUTTON_LEFT+4,d1
+        bra     dialog_label
+.checked: dc.w  3
+        dc.b    '[x]',0
+.clear: dc.w    3
+        dc.b    '[ ]',0
+.off:   dc.w    3
+        dc.b    '[-]',0
+.remember:
+        dc.w    REMEMBER_COLS-4
+        dc.b    'Remember parameters'
+.remember_end:
+        even
+.double:
+        dc.w    DOUBLE_COLS-4
+        dc.b    'Use these parameters on double-click'
+.double_end:
+REMEMBER_COLS   equ     .remember_end-.remember-2+4
+DOUBLE_COLS     equ     .double_end-.double-2+4
+        even
 
 dialog_name_label:
                 dc.w    4
