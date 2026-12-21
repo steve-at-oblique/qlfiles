@@ -34,6 +34,7 @@ MIN_SIDE_W      equ     80
 ; Minimum width for a timestamp with the compact sidebar and Size column.
 TIMESTAMP_MIN_W equ     TIMESTAMP_COL_W+MIN_NAME_PIXELS+MIN_SIDE_W+COMPACT_SIZE_W+SCROLL_PIXELS
 DIVIDER_WIDTH   equ     2                       ; pixels, aligned for Mode 4
+BORDER_PIXELS   equ     1                       ; green browser perimeter
 FRAME_WIDTH     equ     2                       ; keep vertical edges visible in Mode 8
 FRAME_TICKS     equ     1                       ; also check release while the pointer is still
 REPAINT_TICKS   equ     5
@@ -1295,6 +1296,21 @@ window_draw:
         bsr     window_fill_rows
         bsr     window_divider
 
+        ; The title supplies the top edge. Keep the other edges inside the
+        ; console so PE hit testing and saved window dimensions stay fixed.
+        moveq   #1,d4
+        move.w  WIN_ROWS(a6),d5
+        subq.w  #1,d5
+        moveq   #INK_GREEN,d1
+        moveq   #0,d2
+        moveq   #BORDER_PIXELS,d3
+        bsr     window_fill_region
+        moveq   #INK_GREEN,d1
+        move.w  WIN_RECT+RECT_W(a6),d2
+        subq.w  #BORDER_PIXELS,d2
+        moveq   #BORDER_PIXELS,d3
+        bsr     window_fill_region
+
         moveq   #INK_GREEN,d1
         moveq   #IOW_SSTR,d0
         bsr     window_io
@@ -1363,6 +1379,7 @@ window_draw:
         move.w  WIN_ROWS(a6),d2
         subq.w  #1,d2
         bsr     window_text
+        bsr     window_bottom_edge
         tst.l   DRAW_ERROR(a6)
         bne.s   .status
         tst.b   POPUP_KIND(a6)
@@ -1926,8 +1943,9 @@ window_redraw_devices:
         movem.l d4-d7/a2-a3,-(sp)
         clr.l   DRAW_ERROR(a6)
         moveq   #INK_BLACK,d1
-        moveq   #0,d2
+        moveq   #BORDER_PIXELS,d2              ; preserve the left edge on refresh
         move.w  SIDE_WIDTH(a6),d3
+        sub.w   d2,d3
         move.w  SIDE_DEV_ROW(a6),d4
         move.w  SIDE_ROWS(a6),d5
         bsr     window_fill_region
@@ -1961,17 +1979,33 @@ window_paint_status:
         move.w  WIN_ROWS(a6),d4
         subq.w  #1,d4
         moveq   #1,d5
-        moveq   #0,d2
+        moveq   #BORDER_PIXELS,d2
         move.w  WIN_COLS(a6),d3
         subq.w  #5,d3
         mulu    #CHAR_W,d3
+        sub.w   d2,d3
         moveq   #INK_WHITE,d1
         bsr     window_fill_region
+        bsr.s   window_draw_status
+
+; A6 console state. Restores the bottom edge after the last footer write.
+; Modifies D0-D3, A0-A1, TEXT_BUFFER and CCR.
+window_bottom_edge:
+        lea     TEXT_BUFFER(a6),a1
+        move.w  WIN_RECT+RECT_W(a6),RECT_W(a1)
+        move.w  #BORDER_PIXELS,RECT_H(a1)
+        clr.w   RECT_X(a1)
+        move.w  WIN_RECT+RECT_H(a6),d0
+        subq.w  #BORDER_PIXELS,d0
+        move.w  d0,RECT_Y(a1)
+        moveq   #INK_GREEN,d1
+        moveq   #IOW_BLOK,d0
+        bra     window_io
 
 ;------------------------------------------------------------------------------
 ; window_draw_status
-; Input: A6 state. Output: status message, full selected name, or counts.
-; Modifies D0-D3, D6-D7, A0-A1 and CCR.
+; Input: A6 state. Output: status message, full selected name or counts.
+; Modifies D0-D3, D6-D7, A0-A1, TEXT_BUFFER and CCR.
 ;------------------------------------------------------------------------------
 window_draw_status:
         moveq   #INK_WHITE,d1

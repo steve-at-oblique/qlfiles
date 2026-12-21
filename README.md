@@ -291,7 +291,8 @@ reopen **[Apps]** to review the current settings.
 - Right-click a device and choose **Hide Device**. To restore a hidden device,
   right-click **Devices**, select **Show Hidden Devices**, then right-click
   the device and choose **Show Device**.
-- Drag the title bar to move the window or the **[/]** grip at the bottom
+- A thin green border marks the window edges when applications overlap.
+  Drag the title bar to move the window or the **[/]** grip at the bottom
   right to resize it. An outline follows the pointer. Release the mouse button
   to apply the position or size, or press **Escape** during the drag to cancel.
 - Drag the vertical divider to adjust the sidebar width.
