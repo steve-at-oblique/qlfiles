@@ -64,6 +64,7 @@ window_open:
         bsr.s   window_read_limits
         tst.l   d0
         bne.s   .done
+        bsr     window_instance
         bsr.s   window_layout
         tst.l   d0
         bne.s   .done
@@ -243,6 +244,94 @@ window_size_layout:
         move.w  d1,SIZE_X(a6)
         subq.w  #1,d0
         move.w  d0,NAME_LIMIT(a6)
+        rts
+
+INSTANCE_STEP   equ     2*CHAR_H
+
+;------------------------------------------------------------------------------
+; window_instance
+; Input: A6 state with display limits and original EXEC stack. Output: override
+; startup preferences only for a Ctrl-N job with no inherited channels.
+; Modifies D0-D3, A0-A1 and CCR. window_layout still enforces display limits.
+;------------------------------------------------------------------------------
+window_instance:
+        lea     APP_STATE(a6),a0
+        tst.w   (a0)+
+        bne.s   .done
+        cmpi.w  #INSTANCE_LEN,(a0)+
+        bne.s   .done
+        cmpi.l  #INSTANCE_TAG,(a0)+
+        bne.s   .done
+        move.b  #3,PREF_ORIGIN(a6)
+        lea     PREF_RECT(a6),a1
+        move.l  (a0)+,(a1)
+        move.l  (a0),RECT_X(a1)
+        lea     WIN_LIMITS(a6),a0
+
+        ; Try right, left, below and above before allowing any overlap.
+        moveq   #0,d3
+        bsr.s   window_instance_axis
+        bne.s   .done
+        addq.l  #2,a0
+        addq.l  #2,a1
+        bsr.s   window_instance_axis
+        bne.s   .done
+        ; Stagger on both axes. If the parent fills the screen, free
+        ; a title row first, or a horizontal strip at minimum height.
+        moveq   #INSTANCE_STEP,d3
+        move.l  WIN_LIMITS(a6),d0
+        cmp.l   PREF_RECT(a6),d0
+        bne.s   .stagger
+        cmpi.w  #MIN_ROWS*CHAR_H,(a1)
+        ble.s   .strip
+        subi.w  #CHAR_H,(a1)
+        bra.s   .stagger
+.strip:
+        sub.w   d3,PREF_RECT+RECT_W(a6)         ; layout enforces minimum
+.stagger:
+        bsr.s   window_instance_axis
+        subq.l  #2,a0
+        subq.l  #2,a1
+        bra.s   window_instance_axis
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; window_instance_axis
+; Input: A0 display and A1 preferred rectangle at width or height. D3.W zero
+; for adjacent placement, otherwise maximum stagger. Output: updates origin,
+; Z clear if moved. Modifies D0-D2 and CCR. Prefer increasing coordinates.
+;------------------------------------------------------------------------------
+window_instance_axis:
+        move.w  RECT_X(a1),d1
+        sub.w   RECT_X(a0),d1                   ; space before window
+        move.w  (a0),d0
+        sub.w   (a1),d0
+        sub.w   d1,d0                           ; space after window
+        move.w  d3,d2
+        beq.s   .fit
+        cmp.w   d2,d0
+        bge.s   .forward
+        cmp.w   d2,d1
+        bge.s   .back
+        move.w  d0,d2
+        cmp.w   d1,d0
+        bge.s   .forward
+        move.w  d1,d2
+        bra.s   .back
+.fit:
+        move.w  (a1),d2
+        cmp.w   d2,d0
+        bge.s   .forward
+        cmp.w   d2,d1
+        bge.s   .back
+        moveq   #0,d2
+        rts
+.back:
+        neg.w   d2
+.forward:
+        add.w   d2,RECT_X(a1)
+        tst.w   d2
         rts
 
 ;------------------------------------------------------------------------------

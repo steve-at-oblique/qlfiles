@@ -182,7 +182,7 @@ file_launch_result:
 
 ;------------------------------------------------------------------------------
 ; file_new_instance
-; Input: A6 browser state. Output: launches an independent, argument-free
+; Input: A6 browser state. Output: launches an independent
 ; copy or displays Run failed. Modifies D0-D3, A0-A1, ACTION_PATH and CCR.
 ; HOME identifies the actual executable even after browsing another drive.
 ;------------------------------------------------------------------------------
@@ -192,7 +192,18 @@ file_new_instance:
         tst.l   d0
         bne.s   .missing
         tst.w   ACTION_PATH(a6)
-        bne     file_run_empty
+        beq.s   .empty
+        ; file_launch copies the counted command before activating the job.
+        move.l  WIN_RECT+RECT_X(a6),-(sp)
+        move.l  WIN_RECT(a6),-(sp)
+        move.l  #INSTANCE_TAG,-(sp)
+        move.w  #INSTANCE_LEN,-(sp)
+        movea.l sp,a1
+        lea     ACTION_PATH(a6),a0
+        bsr     file_launch
+        lea     INSTANCE_LEN+2(sp),sp
+        bra     file_launch_result
+.empty:
         moveq   #ERR_FDNF,d0
 .missing:
         move.l  d0,-(sp)

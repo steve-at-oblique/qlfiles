@@ -211,6 +211,8 @@ TIMESTAMP_WIDTH equ     DATE_WIDTH+9            ; YYYY-MM-DD HH:MM:SS
 CLOSE_WIDTH     equ     3
 MIN_COLS        equ     54
 MIN_ROWS        equ     14                      ; fits the Open With dialog
+INSTANCE_TAG    equ     $0051464e               ; private EXEC command, NUL + QFN
+INSTANCE_LEN    equ     4+RECT_SIZE             ; tag and launching window
 DEFAULT_WIN_W   equ     640
 DEFAULT_WIN_H   equ     480
 DEFAULT_SIDE_W  equ     140

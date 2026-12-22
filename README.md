@@ -55,7 +55,7 @@ bytes of dataspace.
 
 | To | Action |
 | --- | --- |
-| Open another QL Files window | Press **Ctrl+N** while browsing. The new window starts independently with the same shared settings and no command-line arguments. The original keeps its location and selection. |
+| Open another QL Files window | Press **Ctrl+N** while browsing. The new window opens to the right, left, below or above the current one wherever it fits. If space is tight, the windows overlap with a small offset when possible. A full-screen window may open a slightly smaller copy. The original keeps its location and selection. |
 | Open a location | Click a drive in **Devices** or a shortcut in **Favorites**. |
 | Enter a folder | Double-click a row marked **>** or right-click it and choose **Open**. |
 | Go up | Click **^** for the parent folder or click a folder name in the path bar to jump to it. |
