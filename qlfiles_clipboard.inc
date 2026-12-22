@@ -8,14 +8,13 @@
 ; SPDX-License-Identifier: BSD-2-Clause
 ;
 ; Stores counted path records in memory and LF-terminated paths on disk.
-; Clipboard generations and the job-owned lock live beside config_json.
+; Clipboard generations and the job-owned lock live beside cfg.
 ;==============================================================================
 
 CLIP_COPY       equ     1
 CLIP_CUT        equ     2
 CLIP_APPLIED    equ     3                       ; omit from the next CUT generation
 CLIP_RECORD_STATUS equ  PATH_SIZE               ; occupies the tail of a ROW_SIZE slot
-CLIP_MAIN_LEN   equ     13
 
 ;------------------------------------------------------------------------------
 ; clipboard_capture
@@ -64,6 +63,53 @@ clipboard_capture:
         rts
 
 ;------------------------------------------------------------------------------
+; clipboard_migrate
+; Input: A6 startup state with valid settings folder and empty CLIP_ITEMS.
+; Output: D0.L status. Modifies D0-D3, A0-A2 and CCR. Read and validate
+; legacy paths before taking the short lock. Recheck under lock so another
+; window's Cut or Copy always wins. Release staged rows on every exit.
+;------------------------------------------------------------------------------
+clipboard_migrate:
+        bsr.s   .probe
+        cmpi.l  #ERR_FDNF,d0
+        bne.s   .done
+        lea     clipboard_legacy_main(pc),a1
+        lea     clipboard_legacy_old(pc),a0
+        bsr     config_legacy_open
+        cmpi.l  #ERR_FDNF,d0
+        beq.s   .absent
+        tst.l   d0
+        bne.s   .done
+        bsr     clipboard_load
+        tst.l   d0
+        bne.s   .free
+        bsr     clipboard_lock
+        tst.l   d0
+        bne.s   .free
+        move.l  a0,-(sp)
+        bsr.s   .probe
+        cmpi.l  #ERR_FDNF,d0
+        bne.s   .unlock
+        bsr     clipboard_publish
+.unlock:
+        movea.l (sp)+,a0
+        bsr     action_close
+.free:
+        move.l  d0,-(sp)
+        bsr     clipboard_free
+        move.l  (sp)+,d0
+.done:
+        rts
+.absent:
+        moveq   #0,d0
+        rts
+.probe:
+        bsr     clipboard_open
+        tst.l   d0
+        bne.s   .done
+        bra     action_close
+
+;------------------------------------------------------------------------------
 ; clipboard_available
 ; Input: A6 state. Output: D0.L zero if the file starts with an operation
 ; and a valid path, nonzero otherwise. Modifies D0-D3, A0-A1 and CCR.
@@ -71,7 +117,10 @@ clipboard_capture:
 ;------------------------------------------------------------------------------
 clipboard_available:
         movem.l d4/a5,-(sp)
-        bsr     clipboard_start_read
+        bsr     clipboard_open
+        tst.l   d0
+        bne.s   .done
+        bsr     clipboard_header
         tst.l   d0
         bne.s   .done
         bsr     clipboard_line
@@ -97,9 +146,28 @@ clipboard_available:
 ; before any filesystem change. Modifies D0-D3, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 clipboard_read:
+        bsr     clipboard_open
+        tst.l   d0
+        bne.s   .done
+        bsr.s   clipboard_load
+        tst.l   d0
+        bne.s   .done
+        tst.l   CLIP_TOTAL(a6)
+        bne.s   .done
+        moveq   #ERR_EOF,d0
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; clipboard_load
+; Input: owned channel A0, A6 with empty CLIP_ITEMS. Same register usage and
+; results as clipboard_read, accepting a completed Cut with no paths during
+; migration. Closes the channel. Caller frees any rows even on failure.
+;------------------------------------------------------------------------------
+clipboard_load:
         movem.l d4/a3/a5,-(sp)
         clr.l   CLIP_TOTAL(a6)
-        bsr     clipboard_start_read
+        bsr     clipboard_header
         tst.l   d0
         bne.s   .done
         move.b  d4,CLIP_MODE(a6)
@@ -121,8 +189,6 @@ clipboard_read:
         addq.l  #1,CLIP_TOTAL(a6)
         bra.s   .next
 .end:
-        tst.l   CLIP_TOTAL(a6)
-        beq.s   .close
         moveq   #0,d0
 .close:
         movea.l a5,a0
@@ -132,24 +198,31 @@ clipboard_read:
         rts
 
 ;------------------------------------------------------------------------------
-; clipboard_start_read
-; Input: A6 state. Output: D0.L status, owned input channel in A5 and
-; validated operation in D4.B on success. Modifies D0-D4, A0-A1, A5 and
-; CCR. Falls back to the previous generation only if the primary is absent.
+; clipboard_open
+; Input: A6 state. Output: D0.L status and owned A0 channel on success.
+; Modifies D0-D3, A0-A1 and CCR. Only recover when the primary is absent.
 ;------------------------------------------------------------------------------
-clipboard_start_read:
-        bsr     clipboard_location
-        tst.l   d0
-        bne.s   .done
+clipboard_open:
+        tst.w   CONFIG_DIRECTORY(a6)
+        beq.s   .invalid
         lea     clipboard_main_name(pc),a1
-        bsr.s   .open
+        bsr     config_open_shared
         cmpi.l  #ERR_FDNF,d0
-        bne.s   .opened
-        lea     clipboard_old_name(pc),a1
-        bsr.s   .open
-.opened:
-        tst.l   d0
         bne.s   .done
+        lea     clipboard_old_name(pc),a1
+        bra     config_open_shared
+.invalid:
+        moveq   #ERR_INAM,d0
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; clipboard_header
+; Input: A0 owned channel, A6 state. Output: D0.L status, owned channel
+; A5 and operation D4.B on success. Closes on error. Modifies D0-D4,
+; A0-A1, A5 and CCR.
+;------------------------------------------------------------------------------
+clipboard_header:
         movea.l a0,a5
         bsr.s   clipboard_line
         tst.l   d0
@@ -173,11 +246,6 @@ clipboard_start_read:
 .close:
         movea.l a5,a0
         bra     action_close
-.open:
-        lea     CONFIG_PATH(a6),a0
-        bsr     config_filename
-        moveq   #OPEN_SHARED,d3
-        bra     config_open
 .done:
         rts
 
@@ -298,29 +366,12 @@ clipboard_free:
         bra     directory_free
 
 ;------------------------------------------------------------------------------
-; clipboard_location / clipboard_lock
-; Input: A6 state. Output: D0.L status, lock returns owned channel in A0.
-; Modifies D0-D3, A0-A1 and CCR. Preserve previous configuration path
-; support in installations where the longer clipboard filename cannot fit.
+; clipboard_lock
+; Input: A6 state. Output: D0.L status and owned lock channel in A0 on
+; success. Modifies D0-D3, A0-A1 and CCR. All leaves fit config_locate's
+; shared four-byte allowance.
 ;------------------------------------------------------------------------------
-clipboard_location:
-        lea     CONFIG_DIRECTORY(a6),a0
-        bsr     navigation_prefix
-        tst.w   d0
-        beq.s   .invalid
-        addi.w  #NAME_MAX-CLIP_MAIN_LEN,d0
-        cmp.w   (a0),d0
-        blo.s   .invalid
-        moveq   #0,d0
-        rts
-.invalid:
-        moveq   #ERR_INAM,d0
-        rts
-
 clipboard_lock:
-        bsr.s   clipboard_location
-        tst.l   d0
-        bne.s   .done
         bsr     config_verify_directory
         tst.l   d0
         bne.s   .done
@@ -436,18 +487,25 @@ clipboard_write_line:
         rts
 
 clipboard_main_name:
-        dc.w    CLIP_MAIN_LEN
-        dc.b    'clipboard_txt'
+        dc.w    3
+        dc.b    'clp'
+        even
+clipboard_old_name:
+        dc.w    3
+        dc.b    'pbk'
         even
 clipboard_new_name:
-        dc.w    8
-        dc.b    'clip_new'
-clipboard_old_name:
-        dc.w    8
-        dc.b    'clip_old'
+        dc.w    4
+        dc.b    'pnew'
 clipboard_lock_name:
-        dc.w    9
-        dc.b    'clip_lock'
+        dc.w    4
+        dc.b    'plck'
+clipboard_legacy_main:
+        dc.w    24
+        dc.b    'qlfilescfg_clipboard_txt'
+clipboard_legacy_old:
+        dc.w    19
+        dc.b    'qlfilescfg_clip_old'
         even
 clipboard_copy_text:
         dc.w    5

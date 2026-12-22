@@ -126,8 +126,8 @@ When a move requires copying, QL Files completes the destination copy before
 it starts deleting the source. A failed or canceled folder transfer can leave
 files that already copied at the destination.
 
-Windows launched from the same installation share `clipboard_txt` in the
-`qlfilescfg_` settings folder. The clipboard survives closing QL Files.
+Windows launched from the same installation share the clipboard in the
+`qf_` settings folder. The clipboard survives closing QL Files.
 If **Paste** is missing, check that you copied or cut items in a window
 started from the same installation.
 
@@ -304,11 +304,46 @@ leaves 512 × 384 pixels. You can also select the mode before launching QL Files
 
 ## Settings and upgrades
 
-QL Files saves your preferences in `qlfilescfg_` beside the executable.
-For example, `EX win1_qlfiles` uses `win1_qlfilescfg_config_json`.
-Install upgrades in the same directory to reuse your settings. Close older
-copies before saving changes. Versions earlier than 1.5.0 cannot read file
-associations, and versions earlier than 2.1.0 cannot read saved parameters.
+QL Files creates a `qf_` folder beside the executable. For example, running
+`EX win1_apps_qlfiles` saves settings in `win1_apps_qf_cfg` and the clipboard
+in `win1_apps_qf_clp`. Reserve this folder for QL Files. The installation
+path can use up to 29 bytes after the device prefix, including the final
+underscore. This leaves seven bytes for `qf_` and a four-byte filename.
+
+### Files in the settings folder
+
+| Filename | Purpose |
+| --- | --- |
+| `cfg` | Settings in JSON, including Favorites, hidden devices, associations and saved parameters |
+| `clp` | Clipboard containing the Cut or Copy command and the selected paths |
+| `cnew` | Temporary file for new settings |
+| `cbk` | Previous settings kept during a save for recovery |
+| `clck` | Lock that coordinates settings changes between windows |
+| `pnew` | Temporary file for a new clipboard |
+| `pbk` | Previous clipboard kept during an update for recovery |
+| `plck` | Lock that coordinates clipboard changes between windows |
+
+The lock files can remain after you close QL Files. Leave them in place.
+
+### Moving or upgrading QL Files
+
+To move QL Files, close all copies and copy `qlfiles` and the entire `qf_`
+folder together to the new location. The filenames are the same at every
+supported directory depth. Saved paths still point to their original
+locations, including the paths on the clipboard.
+
+To upgrade, close all running copies and install the new executable in the
+same directory. On first launch, QL Files 2.2.0 copies your settings from
+`qlfilescfg_config_json` and your Cut or Copy list from
+`qlfilescfg_clipboard_txt`. It checks each file separately and keeps any
+settings or clipboard already in `qf_`. With no previous settings, QL Files
+starts with defaults.
+
+The original `qlfilescfg_` folder stays untouched. Keep it if you might go
+back to an older version. Changes made in the new version stay in `qf_`.
+If an import fails, check the original file and write access, then restart
+QL Files to retry. Versions before 1.5.0 cannot read file associations,
+and versions before 2.1.0 cannot read saved parameters.
 
 Windows started from the same directory share Favorites, hidden devices,
 file associations and saved program parameters. Press **F5** in
@@ -318,16 +353,15 @@ You can save up to 32 Favorites and hide up to 64 devices.
 QL Files remembers arguments for up to 16 executable paths. Copies in
 different folders can have different arguments. If you move or rename a
 program, the settings stay with its old path. Arguments are stored as
-plain text in `config_json`, so avoid saving passwords. To free a slot
+plain text in `cfg`, so avoid saving passwords. To free a slot
 for a program you no longer have, back up the file and remove its entry
 from the `parameters` array.
 
 ### Edit associations in JSON
 
-You can also edit `config_json` in a text editor. For an installation at
-`win1_qlfiles`, the file is `win1_qlfilescfg_config_json`. Back it up first
-and avoid changing settings in QL Files while editing the file. Close any
-windows running versions before 1.5.12, which can overwrite a malformed file.
+You can also edit `cfg` in a text editor. For an installation at
+`win1_qlfiles`, the file is `win1_qf_cfg`. Back it up first
+and avoid changing settings in QL Files while editing the file.
 
 If you see **Check JSON. Saving paused.**, QL Files has left your settings
 file untouched. You can keep browsing with defaults. Check the file for
@@ -411,8 +445,8 @@ device before making further changes.
 
 Some devices do not support renaming folders. For settings and clipboard
 errors, check that the directory is writable and that the paths to
-`qlfilescfg_config_json` and `qlfilescfg_clipboard_txt` each fit the
-QDOS limit of 36 bytes after the device prefix.
+the `qf_` folder and its files fit the QDOS limit of 36 bytes after the
+device prefix. Allow seven bytes for `qf_` and the longest filename.
 
 ### Error messages
 

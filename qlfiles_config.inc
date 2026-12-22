@@ -19,8 +19,8 @@ CONFIG_CAP      equ     19200+RULE_MAX*1610+PARAM_SLOTS*((PATH_MAX+PARAM_MAX)*6+
 CONFIG_CHUNK    equ     16384                   ; positive word for I/O and ADDA.W
 HOME_RET_STR    equ     $a100                   ; HOME Thing caller-sized string result
 CONFIG_TRIES    equ     25                      ; one tick per busy retry
-CONFIG_DIR_LEN  equ     11                      ; 'qlfilescfg_' including the directory underscore
-CONFIG_FILE_LEN equ     11                      ; longest filename within that directory
+CONFIG_DIR_LEN  equ     3                       ; 'qf_' including the directory underscore
+CONFIG_FILE_LEN equ     4                       ; settings and clipboard leaves, including locks
 
 CONFIG_FAVORITE_ADD equ  10
 CONFIG_FAVORITE_RENAME equ 11
@@ -112,12 +112,12 @@ config_home_query:
 ;------------------------------------------------------------------------------
 ; config_start
 ; Input: A6 zeroed job state. Output: D0.L status. Locates the settings
-; folder, creates it when absent, and loads or creates config_json. Modifies
+; folder, creates it when absent, and loads or creates cfg. Modifies
 ; D0-D3, A0-A1 and CCR. Creation takes the same exclusive lock as edits
 ; so a second instance cannot replace an existing file with defaults.
 ;------------------------------------------------------------------------------
 config_start:
-        move.l  a3,-(sp)
+        movem.l a2-a3,-(sp)
         bsr     config_locate
         bsr     config_directory_open
         tst.l   d0
@@ -139,8 +139,16 @@ config_start:
         bsr     config_release
 .unlock:
         bsr     config_unlock
+        ; Import independently, preserving the first startup error.
+        move.l  d0,-(sp)
+        bsr     clipboard_migrate
+        tst.l   (sp)
+        beq.s   .status
+        move.l  (sp),d0
+.status:
+        addq.l  #4,sp
 .done:
-        movea.l (sp)+,a3
+        movem.l (sp)+,a2-a3
         rts
 .fallback:
         ; A read-only installation can still use its existing preferences.
@@ -516,13 +524,24 @@ config_release:
 ;------------------------------------------------------------------------------
 config_read:
         lea     config_main_name(pc),a1
-        bsr.s   config_read_file
+        bsr     config_read_file
         cmpi.l  #ERR_FDNF,d0
         bne.s   .decode
         lea     config_old_name(pc),a1
-        bsr.s   config_read_file
+        bsr     config_read_file
+        cmpi.l  #ERR_FDNF,d0
+        bne.s   .recover
+        ; Only absent short generations permit importing old settings.
+        ; Startup publishes the decoded data under the normal write lock.
+        lea     config_legacy_main(pc),a1
+        lea     config_legacy_old(pc),a0
+        bsr     config_legacy_open
         cmpi.l  #ERR_FDNF,d0
         beq.s   .missing
+        tst.l   d0
+        bne.s   .recover
+        bsr     config_read_channel
+.recover:
         bsr.s   .decode
         moveq   #1,d1
         rts
@@ -568,13 +587,18 @@ config_defaults:
 ; Owns the shared file channel until the read or error path closes it.
 ;------------------------------------------------------------------------------
 config_read_file:
-        movem.l d4-d5/a4-a5,-(sp)
-        lea     CONFIG_PATH(a6),a0
-        bsr     config_filename
-        moveq   #OPEN_SHARED,d3
-        bsr     config_open
+        bsr     config_open_shared
         tst.l   d0
-        bne.s   .done
+        beq.s   config_read_channel
+        rts
+
+;------------------------------------------------------------------------------
+; config_read_channel
+; Input: A0 owned settings channel, A3 JSON buffer. Same output and register
+; usage as config_read_file. Closes the channel on every return.
+;------------------------------------------------------------------------------
+config_read_channel:
+        movem.l d4-d5/a4-a5,-(sp)
         movea.l a0,a5
         movea.l a3,a4
         move.w  #CONFIG_CAP,d4
@@ -615,7 +639,6 @@ config_read_file:
         move.l  d5,d0
         bsr     action_close
         movea.l a4,a1
-.done:
         movem.l (sp)+,d4-d5/a4-a5
         rts
 
@@ -775,7 +798,7 @@ config_backup_file:
 ;------------------------------------------------------------------------------
 config_delete:
         lea     CONFIG_PATH(a6),a0
-        bsr.s   config_filename
+        bsr     config_filename
         moveq   #IOA_DELF,d0
         trap    #2
         cmpi.l  #ERR_FDNF,d0
@@ -817,18 +840,63 @@ config_rename_open:
         bra     action_io
 
 ;------------------------------------------------------------------------------
-; config_filename
+; config_legacy_open
+; Input: A1 primary and A0 recovery suffixes relative to the launch folder,
+; A6 valid short directory. Output: D0.L status, owned shared A0 channel
+; on success. Modifies D0-D3, A0-A1 and CCR. Never truncate a legacy path
+; or send an oversized name to a driver. Only try recovery on absence.
+;------------------------------------------------------------------------------
+config_legacy_open:
+        move.l  a0,-(sp)
+        bsr.s   .open
+        movea.l (sp)+,a1
+        cmpi.l  #ERR_FDNF,d0
+        bne.s   .done
+.open:
+        lea     CONFIG_DIRECTORY(a6),a0
+        bsr     navigation_prefix
+        addi.w  #NAME_MAX+CONFIG_DIR_LEN,d0
+        sub.w   (a0),d0
+        cmp.w   (a1),d0
+        blo.s   .absent
+        moveq   #CONFIG_DIR_LEN,d0
+        bra.s   config_open_relative
+.absent:
+        moveq   #ERR_FDNF,d0
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; config_open_shared / config_open_relative
+; Input: A1 counted suffix, A6 state. Relative also takes D0.W bytes to
+; omit from the directory end. Output: D0.L status and owned A0 channel
+; on success. Uses CONFIG_PATH. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+config_open_shared:
+        moveq   #0,d0
+config_open_relative:
+        lea     CONFIG_PATH(a6),a0
+        bsr.s   config_join
+        moveq   #OPEN_SHARED,d3
+        bra     config_open
+
+;------------------------------------------------------------------------------
+; config_filename / config_join
+; Join also takes D0.W bytes to omit from the directory end.
 ; Input: A0 PATH_SIZE destination, A1 counted leaf, A6 directory prefix.
 ; Output: A0 counted full pathname. Modifies D0-D2, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 config_filename:
+        moveq   #0,d0
+config_join:
         move.l  a0,-(sp)
         move.w  (a1)+,d2
         move.l  a1,-(sp)
         movea.l a0,a1
         lea     CONFIG_DIRECTORY(a6),a0
-        move.w  (a0)+,d0
-        move.w  d0,d1
+        move.w  (a0)+,d1
+        sub.w   d0,d1
+        move.w  d1,d0
         add.w   d2,d1
         move.w  d1,(a1)+
         bsr     bytes_copy
@@ -844,19 +912,26 @@ config_home_name:
 ; Keep this leaf free of underscores. Some host-backed drivers treat the
 ; first underscore as a hierarchy separator when creating a directory.
 config_directory_suffix:
-        dc.b    'qlfilescfg_'
+        dc.b    'qf_'
         even
 config_main_name:
-        dc.w    11
-        dc.b    'config_json'
+        dc.w    3
+        dc.b    'cfg'
         even
 config_new_name:
-        dc.w    10
-        dc.b    'config_new'
+        dc.w    4
+        dc.b    'cnew'
 config_old_name:
-        dc.w    10
-        dc.b    'config_old'
+        dc.w    3
+        dc.b    'cbk'
+        even
 config_lock_name:
-        dc.w    11
-        dc.b    'config_lock'
+        dc.w    4
+        dc.b    'clck'
+config_legacy_main:
+        dc.w    22
+        dc.b    'qlfilescfg_config_json'
+config_legacy_old:
+        dc.w    21
+        dc.b    'qlfilescfg_config_old'
         even
