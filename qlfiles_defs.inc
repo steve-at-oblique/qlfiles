@@ -11,6 +11,7 @@
 ;==============================================================================
 
 ; SMSQ/E traps and QDOS return values.
+SMS_INFO        equ     $00                     ; MT.INF on QDOS
 SMS_CRJB        equ     $01                     ; trap #1
 SMS_FRJB        equ     $05                     ; trap #1
 SMS_ACJB        equ     $0a
@@ -436,6 +437,8 @@ PARAM_SELECTED  equ     PARAM_DOUBLE+1          ; byte whole field selected
 PARAM_EXISTED   equ     PARAM_SELECTED+1        ; byte entry present on opening
 PARAM_COUNT     equ     PARAM_EXISTED+1         ; word populated entries
 PARAM_TABLE     equ     PARAM_COUNT+2
-APP_STATE       equ     PARAM_TABLE+PARAM_SLOTS*PARAM_SIZE
+QDOS_HOST       equ     PARAM_TABLE+PARAM_SLOTS*PARAM_SIZE ; byte, nonzero on QDOS
+HOME_OVERRIDE   equ     QDOS_HOST+1             ; byte: -h length, 0 absent, $ff invalid
+APP_STATE       equ     HOME_OVERRIDE+1
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

@@ -11,10 +11,11 @@ programs and choose which viewer or editor opens each kind of file.
 
 ## Requirements
 
-- A Sinclair QL or emulator running SMSQ/E with the Pointer Environment.
+- A Sinclair QL or emulator running SMSQ/E or QDOS (including Minerva)
+  with the Pointer Environment. On QDOS, see the setup below before starting.
 - A mouse and a display of at least 324 × 140 pixels.
-- At least one directory device configured in SMSQ/E. Set up any remote
-  servers before accessing them in QL Files.
+- At least one directory device. On QDOS use a Level 2 driver for real
+  directories. Set up any remote servers before accessing them in QL Files.
 - To save settings and share the clipboard, install QL Files in a writable
   directory that supports creating directories, opening files exclusively
   and renaming files.
@@ -23,7 +24,8 @@ programs and choose which viewer or editor opens each kind of file.
 
 1. Download [qlfiles_zip](bin/qlfiles_zip) and use QL Unzip on your QL to
    extract `qlfiles`. This preserves the executable type and dataspace.
-2. If you extracted it to `WIN1_`, enter `EX win1_qlfiles` in SuperBASIC.
+2. On SMSQ/E, if you extracted it to `WIN1_`, enter `EX win1_qlfiles` in SuperBASIC.
+   On QDOS, follow the steps below.
    Adjust the path if you installed it elsewhere.
 3. Click a drive under **Devices** to see its files. Double-click a folder
    to open it. Right-click a file to see what you can do with it.
@@ -31,6 +33,43 @@ programs and choose which viewer or editor opens each kind of file.
 The title bar shows the installed version. To keep your settings when
 upgrading, install the new executable in the same directory. See
 [Settings and upgrades](#settings-and-upgrades) if you use older versions.
+
+### Start on QDOS or Minerva
+
+Load `PTR_GEN` and your mouse driver. With Toolkit II, use `EX` and give
+`-h` the directory containing `qlfiles`. For example, if you installed
+QL Files in the root of `WIN1_`, enter
+
+```basic
+EX win1_qlfiles;"-h win1_"
+```
+
+For an installation in `WIN1_TOOLS_`, use
+
+```basic
+EX win1_tools_qlfiles;"-h win1_tools_"
+```
+
+Keep the executable named `qlfiles`. QL Files uses this directory for
+settings, the shared clipboard and **Ctrl+N**, even after you browse
+another drive. New windows inherit the directory. You can combine the
+options in either order, for example `EX win1_qlfiles;"-h win1_ -s flp"`.
+
+With `-h`, QL Files needs no `WMAN`, `HOT_REXT` or HOME extension.
+The option takes precedence over HOME on QDOS. SMSQ/E continues to
+use its registered launch path and ignores `-h`.
+
+If you already use the [standalone HOME Thing](https://wlenerz.com/qlstuff/home_thing.zip),
+you can omit `-h`. Load `HOT_REXT` before HOME and register the full
+filename with `HOME_DEF "QL Files","win1_qlfiles"` before running
+`EX win1_qlfiles`. QDOS `EX` does not register the path automatically.
+Without either source of the path you can browse, but you may see
+**Settings error -12**.
+
+On QDOS, alternating grey rows use a black background. Automatic discovery
+uses driver names as configured and skips MDV, RAM, DEV, PTH, SUB and SNET.
+Use **[Path]** to enter a location directly, or `-s` to exclude another
+name if you have renamed a driver.
 
 ### Install from the direct download
 
@@ -48,7 +87,7 @@ EX win1_qlfiles
 ```
 
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `19372`
+skip the 30-byte header and save only the program bytes. Specify `19374`
 bytes of dataspace.
 
 ## Browse directories
@@ -67,6 +106,9 @@ bytes of dataspace.
 Click **Name**, **Size** or **Modified** to sort. Click the heading again
 to reverse the order. Folders always appear first. Use the scrollbars or
 press Up, Down, Page Up or Page Down to scroll the listing.
+
+On QDOS, a single click normally updates just the selection highlights
+and status bar. Double-click the same row to open a folder.
 
 Select one item to see its full name in the status bar. Otherwise the
 status bar shows folder and file counts. Sizes are in bytes. A question
@@ -327,7 +369,8 @@ leaves 512 × 384 pixels. You can also select the mode before launching QL Files
 ## Settings and upgrades
 
 QL Files creates a `qf_` folder beside the executable. For example, running
-`EX win1_apps_qlfiles` saves settings in `win1_apps_qf_cfg` and the clipboard
+`EX win1_apps_qlfiles` on SMSQ/E or `EX win1_apps_qlfiles;"-h win1_apps_"`
+on QDOS saves settings in `win1_apps_qf_cfg` and the clipboard
 in `win1_apps_qf_clp`. Reserve this folder for QL Files. The installation
 path can use up to 29 bytes after the device prefix, including the final
 underscore. This leaves seven bytes for `qf_` and a four-byte filename.
@@ -428,7 +471,7 @@ EX win1_qlfiles;"-s flp"
 EX win1_qlfiles;"-s flp,win,ram"
 ```
 
-Use the device names shown by SMSQ/E, without unit numbers or underscores.
+Use the current device names, without unit numbers or underscores.
 Names are case-insensitive. If you renamed WIN to SSD, use `ssd`.
 The list applies to automatic checks in that window, including **F5**.
 DEV mappings need an available target. Use `-s dev` to skip alias checks.
@@ -442,12 +485,12 @@ to clear your exclusions. The automatic exclusions still apply.
 ### A drive or folder is missing
 
 - Press **F5** after connecting a drive or changing a mapping. Right-click
-  **Devices** and choose **Show Hidden Devices**. RAM disks must be
+  **Devices** and choose **Show Hidden Devices**. On SMSQ/E, RAM disks must be
   initialized before they appear.
 - QL Files skips network stations `N1_` through `N8_` and `I1_` through
-  `I8_` for drivers named exactly `N` or `I`. It also skips SERNET, PTH
+  `I8_` for drivers named exactly `N` or `I`. On SMSQ/E it also skips SERNET, PTH
   and SUB even if renamed. NFA and SNL drives are still checked.
-- For a directory shortcut, use a DEV alias pointing directly to the
+- On SMSQ/E, use a DEV alias as a shortcut pointing directly to the
   directory. For example, enter `DEV_USE 1,"SNL2_"` in SuperBASIC and
   press **F5** in QL Files. Click `DEV1_` to open the mapped location.
   To remove the alias, enter `DEV_USE 1` and press **F5** again.
@@ -458,7 +501,9 @@ to clear your exclusions. The automatic exclusions still apply.
 
 If **Ctrl+N** shows **Run failed**, check that the executable is still at
 its original path. If the launcher did not supply the program's full
-filename to SMSQ/E, start QL Files with `EX` from SuperBASIC.
+filename to SMSQ/E, start QL Files with `EX` from SuperBASIC. On QDOS,
+check that `-h` names the directory containing `qlfiles`, or check the
+filename in `HOME_DEF` if you use HOME. Then restart QL Files.
 
 If a directory fails to open, the previous listing stays visible. Check
 the status bar for the error. If the listing fails to reload after a

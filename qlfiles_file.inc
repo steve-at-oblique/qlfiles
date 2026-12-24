@@ -188,7 +188,7 @@ file_run_params:
         rts
 file_run:
         lea     ACTION_PATH(a6),a0
-        bsr.s   file_launch
+        bsr     file_launch
 
 ;------------------------------------------------------------------------------
 ; file_launch_result
@@ -208,25 +208,57 @@ file_launch_result:
 ; file_new_instance
 ; Input: A6 browser state. Output: launches an independent
 ; copy or displays Run failed. Modifies D0-D3, A0-A1, ACTION_PATH and CCR.
-; HOME identifies the actual executable even after browsing another drive.
+; A QDOS -h launch uses the fixed executable leaf beside qf_ and passes
+; the directory to the child. All other launches keep HOME and the original
+; rectangle-only command. The stack buffer is private until file_launch
+; copies it. Both qlfiles and qf_ plus its longest leaf need seven bytes.
 ;------------------------------------------------------------------------------
 file_new_instance:
         lea     ACTION_PATH(a6),a1
+        tst.b   HOME_OVERRIDE(a6)
+        bne.s   .override
         bsr     config_home_file
         tst.l   d0
         bne.s   .missing
         tst.w   ACTION_PATH(a6)
         beq.s   .empty
-        ; file_launch copies the counted command before activating the job.
+        moveq   #INSTANCE_LEN,d1
+        suba.w  #PATH_SIZE,sp
+        bra.s   .launch
+.override:
+        tst.w   CONFIG_DIRECTORY(a6)
+        beq.s   .empty
+        suba.w  #PATH_SIZE,sp
+        moveq   #0,d1
+        move.b  HOME_OVERRIDE(a6),d1
+        moveq   #.end-.leaf,d0
+        add.w   d1,d0
+        move.w  d0,(a1)+
+        lea     CONFIG_DIRECTORY+2(a6),a0
+        move.w  d1,d0
+        bsr     bytes_copy
+        lea     .leaf(pc),a0
+        moveq   #.end-.leaf,d0
+        bsr     bytes_copy
+        lea     CONFIG_DIRECTORY+2(a6),a0
+        movea.l sp,a1
+        move.w  d1,d0
+        bsr     bytes_copy
+        addi.w  #INSTANCE_LEN,d1
+.launch:
         move.l  WIN_RECT+RECT_X(a6),-(sp)
         move.l  WIN_RECT(a6),-(sp)
         move.l  #INSTANCE_TAG,-(sp)
-        move.w  #INSTANCE_LEN,-(sp)
+        move.w  d1,-(sp)
         movea.l sp,a1
         lea     ACTION_PATH(a6),a0
         bsr     file_launch
-        lea     INSTANCE_LEN+2(sp),sp
+        lea     INSTANCE_LEN+2+PATH_SIZE(sp),sp
         bra     file_launch_result
+.leaf:
+        dc.b    'qlfiles'
+.end:
+        even
 .empty:
         moveq   #ERR_FDNF,d0
 .missing:

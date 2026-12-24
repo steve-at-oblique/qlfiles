@@ -7,7 +7,7 @@
 ; License:     BSD 2-Clause
 ; SPDX-License-Identifier: BSD-2-Clause
 ;
-; Snapshots the SMSQ/E directory driver list and verifies accessible units.
+; Snapshots the QDOS or SMSQ/E directory driver list and verifies accessible units.
 ;==============================================================================
 
 ; QDOS/SMS Reference Manual sections 7 and 18 and SMSQ/E keys/iod.
@@ -118,9 +118,7 @@ devices_allocate:
         beq.s   .done
         move.w  d4,d1
         mulu    d5,d1
-        moveq   #JOB_CURRENT,d2
-        moveq   #SMS_ACHP,d0
-        trap    #1
+        bsr     heap_allocate
         tst.l   d0
         bne.s   .done
         move.l  a0,VEC_DATA(a2)
@@ -130,14 +128,29 @@ devices_allocate:
 
 ;------------------------------------------------------------------------------
 ; devices_snapshot
-; Input: A0 driver vector. Output: D0.L zero or ERR_ORNG when full.
-; Modifies D0 and CCR. Copies driver names and initialized RAM units under
-; SMS.XTOP. The callback retains no OS pointers and does no I/O.
+; Input: A6 state and A0 driver vector. Output: D0.L zero or ERR_ORNG when full.
+; Modifies D0, A1 and CCR. Copies driver names and initialized RAM units under
+; supervisor protection. The callback retains no OS pointers and does no I/O.
 ;------------------------------------------------------------------------------
 devices_snapshot:
+        tst.b   QDOS_HOST(a6)
+        beq.s   .sms
+        lea     devices_qdos(pc),a1
+        bra     qdos_system_read
+.sms:
         moveq   #SMS_XTOP,d0
-        trap    #1                              ; A6 is now the system-variable base
-        movem.l d1-d6/a1-a4,-(sp)
+        trap    #1
+        moveq   #0,d0
+        bra.s   devices_collect
+; devices_qdos / devices_collect
+; Input: A6 system variables, A0 driver vector. D0 selects the driver
+; layout (zero for SMSQ/E, set here for QDOS). Output and side effects
+; as for devices_snapshot. Preserve D7 while using it for the selector.
+devices_qdos:
+        moveq   #-1,d0
+devices_collect:
+        movem.l d1-d7/a1-a4,-(sp)
+        move.l  d0,d7
         movea.l VEC_DATA(a0),a2
         clr.w   VEC_COUNT(a0)
         lea     SYS_FSDL(a6),a4
@@ -193,6 +206,25 @@ devices_snapshot:
         beq.s   .exclude
         cmpi.l  #'I'<<24,d5
         beq.s   .exclude
+        tst.b   d7
+        beq.s   .extended
+        ; QDOS guarantees only the usage name. Avoid spinning Microdrives,
+        ; allocating RAM disks or opening pseudo-devices during the scan.
+        ; Explicit paths remain usable even for an excluded device.
+        cmpi.l  #'MDV'<<8,d5
+        beq.s   .exclude
+        cmpi.l  #'RAM'<<8,d5
+        beq.s   .exclude
+        cmpi.l  #'DEV'<<8,d5
+        beq.s   .exclude
+        cmpi.l  #'PTH'<<8,d5
+        beq.s   .exclude
+        cmpi.l  #'SUB'<<8,d5
+        beq.s   .exclude
+        cmpi.l  #'SNET',d5
+        bne     .saved
+        bra.s   .exclude
+.extended:
         ; SERNET 2.18-3.01 uses a signature overlapping IOD_DNAM.
         cmpi.l  #'SNET',SERNET_ID-IOD_IOLK(a4)
         bne.s   .standard
@@ -246,7 +278,7 @@ devices_snapshot:
 .complete:
         moveq   #0,d0
 .return:
-        movem.l (sp)+,d1-d6/a1-a4
+        movem.l (sp)+,d1-d7/a1-a4
         rts
 
 ;------------------------------------------------------------------------------
@@ -254,32 +286,13 @@ devices_snapshot:
 ; Input: A2 snapshot entry, A6 state. Output: D0.W nonzero for an exact
 ; usage-name match. Modifies D0-D3, A0-A1 and CCR. The original EXEC stack
 ; above the state stays valid for the job's lifetime. Read its counted
-; command after the channel IDs once per driver, outside SMS.XTOP.
+; command after the channel IDs once per driver, in user mode.
 ;------------------------------------------------------------------------------
 devices_skipped:
-        lea     APP_STATE(a6),a0
-        moveq   #0,d0
-        move.w  (a0)+,d0
-        lsl.l   #2,d0
-        adda.l  d0,a0
-        moveq   #0,d1
-        move.w  (a0)+,d1
-        lea     (a0,d1.l),a1
-.option:
-        cmpi.l  #4,d1                           ; need at least "-s x"
-        blo.s   .keep
-        subq.l  #1,d1
-        move.b  (a0)+,d0
-        cmpi.b  #' ',d0
-        beq.s   .option
-        cmpi.b  #'-',d0
-        bne.s   .keep
-        move.b  (a0)+,d0
-        andi.b  #$df,d0
-        cmpi.b  #'S',d0
-        bne.s   .keep
-        cmpi.b  #' ',(a0)+
-        bne.s   .keep
+        moveq   #'S',d3
+        bsr     exec_option
+        tst.l   d1
+        ble.s   .keep
 .token:
         moveq   #0,d2
 .space:

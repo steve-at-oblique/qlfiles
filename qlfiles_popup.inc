@@ -73,7 +73,7 @@ popup_menu:
         bne.s   .done
         tst.l   ROW_PICK(a2)
         bgt.s   .selected
-        bsr     menu_select
+        bsr     selection_paint_single
 .selected:
         cmpi.l  #1,SELECT_COUNT(a6)
         bne.s   .many
@@ -791,8 +791,7 @@ popup_discard:
         beq.s   .done
         movea.l d0,a0
         clr.l   POPUP_SAVE(a6)
-        moveq   #SMS_RCHP,d0
-        trap    #1
+        bsr     heap_release
 .done:
         rts
 

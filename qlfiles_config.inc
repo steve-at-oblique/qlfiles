@@ -34,17 +34,161 @@ CONFIG_RULE_DELETE equ  18
 CONFIG_PARAMS   equ     19
 
 ;------------------------------------------------------------------------------
+; exec_command
+; Input: A6 state below the original EXEC stack. Output: A0 first command
+; byte after the channel IDs and length, A1 end, D1.L byte count.
+; Modifies D0 and CCR. The job owns the stack for its lifetime.
+;------------------------------------------------------------------------------
+exec_command:
+        lea     APP_STATE(a6),a0
+        moveq   #0,d0
+        move.w  (a0)+,d0
+        lsl.l   #2,d0
+        adda.l  d0,a0
+        moveq   #0,d1
+        move.w  (a0)+,d1
+        lea     (a0,d1.l),a1
+        rts
+
+;------------------------------------------------------------------------------
+; exec_option / exec_find_option
+; Input: A6 state, D3.B uppercase option letter. Find takes the command
+; range from exec_command. Output: A0..A1 value without surrounding spaces,
+; D1.L length or -1 if absent. Modifies D0-D2, A0-A1 and CCR.
+; SMSQ/E retains its single leading -s and the whole comma-separated list.
+; QDOS also accepts -h in either order. Spaces inside a path are literal
+; unless followed by a separate option. Never scan a binary Ctrl+N command.
+;------------------------------------------------------------------------------
+exec_option:
+        bsr.s   exec_command
+exec_find_option:
+        bsr     exec_spaces
+        cmpa.l  a1,a0
+        bhs     .absent
+        cmpi.b  #'-',(a0)+
+        bne     .absent
+        cmpa.l  a1,a0
+        bhs     .absent
+        move.b  (a0)+,d2
+        andi.b  #$df,d2
+        cmpa.l  a1,a0
+        beq.s   .end
+        cmpi.b  #' ',(a0)
+        bne     .absent
+        tst.b   QDOS_HOST(a6)
+        beq.s   .end
+        move.l  a0,d0
+.scan:
+        cmpi.b  #' ',(a0)+
+        bne.s   .next
+        cmpa.l  a1,a0
+        bhs.s   .last
+        cmpi.b  #'-',(a0)
+        bne.s   .scan
+        ; A hyphen in the directory name only starts another option
+        ; when the complete word is -h or -s.
+        move.l  a1,d1
+        sub.l   a0,d1
+        cmpi.l  #2,d1
+        blo.s   .last
+        beq.s   .letter
+        cmpi.b  #' ',2(a0)
+        bne.s   .scan
+.letter:
+        move.b  1(a0),d1
+        andi.b  #$df,d1
+        cmpi.b  #'H',d1
+        beq.s   .boundary
+        cmpi.b  #'S',d1
+        bne.s   .scan
+.boundary:
+        cmp.b   d3,d2
+        bne.s   exec_find_option
+        movea.l a0,a1
+        bra.s   .last
+.next:
+        cmpa.l  a1,a0
+        blo.s   .scan
+.last:
+        movea.l d0,a0
+.end:
+        cmp.b   d3,d2
+        bne.s   .absent
+        bsr     exec_spaces
+.trim:
+        cmpa.l  a1,a0
+        bhs.s   .length
+        cmpi.b  #' ',-1(a1)
+        bne.s   .length
+        subq.l  #1,a1
+        bra.s   .trim
+.length:
+        move.l  a1,d1
+        sub.l   a0,d1
+        rts
+.absent:
+        moveq   #-1,d1
+        rts
+
+;------------------------------------------------------------------------------
+; exec_spaces
+; Input: A0..A1 byte range. Output: A0 first non-space or end.
+; Modifies A0 and CCR. No storage changes.
+;------------------------------------------------------------------------------
+exec_spaces:
+        cmpa.l  a1,a0
+        bhs.s   .done
+        cmpi.b  #' ',(a0)
+        bne.s   .done
+        addq.l  #1,a0
+        bra.s   exec_spaces
+.done:
+        rts
+
+;------------------------------------------------------------------------------
 ; config_locate
 ; Input: A6 zeroed job state. Output: derives CONFIG_DIRECTORY from the
-; launch directory registered for this job. Leaves it empty if unavailable
+; QDOS override or registered launch directory. Leaves it empty if unavailable
 ; or too long. Modifies D0-D3, A0-A1 and CCR. Called once before startup
 ; reads preferences. The launch directory stays fixed while browsing.
 ;------------------------------------------------------------------------------
 config_locate:
+        tst.b   QDOS_HOST(a6)
+        beq.s   .registered
+        bsr     exec_command
+        cmpi.l  #INSTANCE_LEN,d1
+        bls.s   .option
+        tst.w   APP_STATE(a6)
+        bne.s   .option
+        cmpi.l  #INSTANCE_TAG,(a0)
+        bne.s   .option
+        ; Ctrl+N supplies the normalized directory after its rectangle.
+        lea     INSTANCE_LEN(a0),a0
+        subi.l  #INSTANCE_LEN,d1
+        bra.s   .copy
+.option:
+        moveq   #'H',d3
+        bsr     exec_find_option
+        tst.l   d1
+        bmi.s   .registered
+.copy:
+        ; An invalid explicit path must not redirect Ctrl+N to HOME.
+        st      HOME_OVERRIDE(a6)
+        tst.l   d1
+        beq.s   .bad_location
+        cmpi.l  #PATH_MAX,d1
+        bhi.s   .bad_location
         lea     CONFIG_DIRECTORY(a6),a1
-        bsr.s   config_home
+        move.w  d1,(a1)+
+        move.w  d1,d0
+        bsr     bytes_copy
+        bra.s   .validate
+.registered:
+        lea     CONFIG_DIRECTORY(a6),a1
+        bsr     config_home
         tst.l   d0
         bne.s   .bad_location
+.validate:
         lea     CONFIG_DIRECTORY(a6),a0
         bsr     navigation_prefix
         tst.w   d0
@@ -62,6 +206,10 @@ config_locate:
         move.b  #'_',(a1)+
         addq.w  #1,(a0)
 .suffix:
+        tst.b   HOME_OVERRIDE(a6)
+        beq.s   .append
+        move.b  1(a0),HOME_OVERRIDE(a6)
+.append:
         addi.w  #CONFIG_DIR_LEN,(a0)
         lea     config_directory_suffix(pc),a0
         moveq   #CONFIG_DIR_LEN,d0
@@ -494,16 +642,13 @@ config_unlock:
         rts
 config_allocate:
         move.l  #CONFIG_CAP,d1
-        moveq   #JOB_CURRENT,d2
-        moveq   #SMS_ACHP,d0
-        trap    #1
+        bsr     heap_allocate
         movea.l a0,a3
         rts
 config_release:
         move.l  d0,-(sp)
         movea.l a3,a0
-        moveq   #SMS_RCHP,d0
-        trap    #1
+        bsr     heap_release
         suba.l  a3,a3
         tst.l   (sp)
         beq.s   .free_status

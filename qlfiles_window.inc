@@ -48,7 +48,13 @@ KEY_F5          equ     $f8
 ; Modifies D0-D3, A0-A1 and CCR. The window uses pixel dimensions.
 ;------------------------------------------------------------------------------
 window_open:
+        ; Minerva rejects zero dimensions before PE can set the outline.
+        ; Open a small legal console there and retain SMSQ/E's empty one.
         lea     console_name(pc),a0
+        tst.b   QDOS_HOST(a6)
+        beq.s   .open
+        lea     qdos_console_name(pc),a0
+.open:
         moveq   #JOB_CURRENT,d1
         moveq   #0,d3
         moveq   #IOA_OPEN,d0
@@ -258,7 +264,10 @@ window_instance:
         lea     APP_STATE(a6),a0
         tst.w   (a0)+
         bne.s   .done
-        cmpi.w  #INSTANCE_LEN,(a0)+
+        moveq   #0,d0
+        move.b  HOME_OVERRIDE(a6),d0
+        addi.w  #INSTANCE_LEN,d0
+        cmp.w   (a0)+,d0
         bne.s   .done
         cmpi.l  #INSTANCE_TAG,(a0)+
         bne.s   .done
@@ -1169,10 +1178,17 @@ window_event:
         bne.s   .select
         cmp.l   d7,d4                          ; first stroke already selected this row
         beq.s   .activate_row
+        ; On a BBQL, return to RPTR promptly so the next stroke is
+        ; captured even with a full listing of dated entries.
+        tst.b   QDOS_HOST(a6)
+        beq.s   .select
+        bsr     selection_paint_single
+        bra.s   .arm
 .select:
         bsr     selection_click
         tst.w   d6
         bne     .continue
+.arm:
         move.l  d4,CLICK_ROW(a6)
         bra     .continue
 .context:
@@ -2342,6 +2358,8 @@ window_io:
 window_stripe:
         movem.l d5/a2,-(sp)
         movem.l d2-d3,-(sp)
+        tst.b   QDOS_HOST(a6)
+        bne.s   .ql_colour
         move.l  #ROW_STRIPE,d1
         moveq   #-1,d2
         moveq   #IOW_STRT,d0
@@ -2351,9 +2369,26 @@ window_stripe:
         lea     stripe_colours(pc),a2
         moveq   #IOW_BLKT,d0
         bsr     window_region
+        bra.s   .done
+.ql_colour:
+        ; Level 1 consoles have no 24-bit grey. Clear the full field
+        ; including the margin when a selection or edit is repainted.
+        moveq   #INK_BLACK,d1
+        moveq   #IOW_SSTR,d0
+        bsr     window_io
+        movem.l (sp)+,d2-d3
+        moveq   #1,d5
+        moveq   #INK_BLACK,d1
+        bsr     window_fill_region
+.done:
         movem.l (sp)+,d5/a2
         rts
 
+qdos_console_name:
+        dc.w    .end-qdos_console_name-2
+        dc.b    'con_32x16a0x0'
+.end:
+        even
 console_name:
         dc.w    .end-console_name-2
         dc.b    'con_0000x0000a0000x0000'

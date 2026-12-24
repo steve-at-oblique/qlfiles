@@ -353,9 +353,7 @@ directory_grow:
 .allocate:
         move.w  d4,d1
         mulu    #ROW_SIZE,d1
-        moveq   #JOB_CURRENT,d2
-        moveq   #SMS_ACHP,d0
-        trap    #1
+        bsr     heap_allocate
         tst.l   d0
         beq.s   .copy_old
         cmpi.l  #ERR_IMEM,d0
@@ -380,8 +378,7 @@ directory_grow:
         subq.l  #1,d0
         bpl.s   .copy_word
         movea.l VEC_DATA(a2),a0
-        moveq   #SMS_RCHP,d0
-        trap    #1
+        bsr     heap_release
 .save:
         move.l  a3,VEC_DATA(a2)
         move.w  d4,VEC_CAP(a2)
@@ -463,26 +460,23 @@ directory_payload_size:
 ; The shared channel is closed even when the header read fails.
 ;------------------------------------------------------------------------------
 directory_read_header:
-        move.l  a1,-(sp)
+        ; Keep the requested size across OPEN and the actual size across
+        ; CLOSE. JS ROMs can otherwise reject an existing directory.
+        movem.l d2/a1,-(sp)
         moveq   #JOB_CURRENT,d1
         moveq   #OPEN_SHARED,d3
         moveq   #IOA_OPEN,d0
         trap    #2
-        movea.l (sp)+,a1
+        movem.l (sp)+,d2/a1
         tst.l   d0
         bne.s   .done
         moveq   #0,d1
-        moveq   #IO_TIMEOUT,d3
         moveq   #IOF_RHDR,d0
-        trap    #3
-        move.l  d0,-(sp)
-        moveq   #IOA_CLOS,d0
-        trap    #2
-        tst.l   (sp)
-        beq.s   .read_ok
-        move.l  (sp),d0
-.read_ok:
-        addq.l  #4,sp
+        bsr     action_io
+        move.l  d1,-(sp)
+        bsr     action_close
+        move.l  (sp)+,d1
+        tst.l   d0
 .done:
         rts
 

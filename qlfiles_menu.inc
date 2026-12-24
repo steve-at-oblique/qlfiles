@@ -388,35 +388,3 @@ menu_label:
 .favorite:
         dc.w    favorite_rename_label-.favorite,favorite_remove_label-.favorite
         dc.w    favorite_up_label-.favorite,favorite_down_label-.favorite
-
-;------------------------------------------------------------------------------
-; menu_select
-; Input: A2 unselected row, D4.L index plus one, D5.W screen row, A6 state.
-; Output: single selection ready for the menu. Modifies D0-D3, A0-A1,
-; selection, paint state and CCR. Only previously highlighted visible rows
-; need erasing. selection_click also clears picks outside the viewport.
-; Keep a full repaint pending if the previous paint was incomplete.
-;------------------------------------------------------------------------------
-menu_select:
-        moveq   #0,d3
-        tst.b   DRAW_PENDING(a6)
-        bne     selection_click
-        movem.l d4-d7/a2,-(sp)
-        clr.l   DRAW_ERROR(a6)
-        tst.l   SELECT_COUNT(a6)
-        beq.s   .select
-        bsr     window_clear_highlights
-        movem.l (sp),d4-d7/a2
-.select:
-        moveq   #0,d3
-        bsr     selection_click
-        exg     d4,d5
-        subq.l  #1,d5
-        bsr     window_draw_entry
-        bsr     window_paint_status
-        tst.l   DRAW_ERROR(a6)
-        bne.s   .done
-        clr.b   DRAW_PENDING(a6)
-.done:
-        movem.l (sp)+,d4-d7/a2
-        rts

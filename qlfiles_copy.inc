@@ -28,9 +28,7 @@ COPY_TEMP_LEN   equ     5
 ;------------------------------------------------------------------------------
 transfer_allocate:
         move.l  #COPY_WORK_SIZE,d1
-        moveq   #JOB_CURRENT,d2
-        moveq   #SMS_ACHP,d0
-        trap    #1
+        bsr     heap_allocate
         tst.l   d0
         bne.s   .done
         move.l  a0,TRANSFER_WORK(a6)
@@ -40,8 +38,7 @@ transfer_allocate:
 transfer_release:
         movea.l TRANSFER_WORK(a6),a0
         clr.l   TRANSFER_WORK(a6)
-        moveq   #SMS_RCHP,d0
-        trap    #1
+        bsr     heap_release
         rts
 
 ;------------------------------------------------------------------------------

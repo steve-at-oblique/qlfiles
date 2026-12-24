@@ -22,12 +22,8 @@ selection_click:
         btst    #MOD_CTRL,d3
         bne.s   .toggle
 .single:
-        bsr.s   selection_clear
-        move.l  d4,SELECT_ANCHOR(a6)
-        moveq   #1,d0
-        move.l  d0,ROW_PICK(a2)
-        move.l  d0,SELECT_COUNT(a6)
-        bra     selection_store_name
+        bsr     selection_clear
+        bra     selection_set_single
 .toggle:
         move.l  d4,SELECT_ANCHOR(a6)
         tst.l   ROW_PICK(a2)
@@ -55,7 +51,7 @@ selection_click:
         move.l  SELECT_ANCHOR(a6),d0
         beq.s   .single
         move.l  d0,-(sp)
-        bsr.s   selection_clear
+        bsr     selection_clear
         move.l  (sp)+,d0
         move.l  d0,SELECT_ANCHOR(a6)
         move.l  d4,d1
@@ -66,6 +62,63 @@ selection_click:
         subq.l  #1,d0
         moveq   #1,d2
         bra.s   selection_fill
+
+;------------------------------------------------------------------------------
+; selection_set_single
+; Input: A2 row, D4.L index plus one, A6 state with no remaining picks.
+; Output: one selected row, anchor, count and cached name. Caller owns
+; repaint scheduling. Modifies D0-D3, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+selection_set_single:
+        move.l  d4,SELECT_ANCHOR(a6)
+        moveq   #1,d0
+        move.l  d0,ROW_PICK(a2)
+        move.l  d0,SELECT_COUNT(a6)
+        bra     selection_store_name
+
+;------------------------------------------------------------------------------
+; selection_paint_single
+; Input: A2 clicked row, D4.L index plus one, D5.W screen row, A6 state.
+; Output: one selected row and updated footer. Modifies D0-D3, A0-A1,
+; selection, paint state and CCR. Only previously highlighted visible rows
+; need erasing. selection_clear also clears picks outside the viewport.
+; Keep a full repaint pending if the previous paint was incomplete.
+;------------------------------------------------------------------------------
+selection_paint_single:
+        moveq   #0,d3
+        tst.b   DRAW_PENDING(a6)
+        bne     selection_click
+        movem.l d4-d7/a2,-(sp)
+        clr.l   DRAW_ERROR(a6)
+        tst.l   SELECT_COUNT(a6)
+        beq.s   .first
+        ; A second attempt on the sole selection only needs to rearm
+        ; the double-click timer and restore the anchor after a sort.
+        cmpi.l  #1,SELECT_COUNT(a6)
+        bne.s   .clear
+        tst.l   ROW_PICK(a2)
+        ble.s   .clear
+        move.l  d4,SELECT_ANCHOR(a6)
+        bra.s   .done
+.clear:
+        bsr     window_clear_highlights
+        movem.l (sp),d4-d7/a2
+        bsr     selection_clear
+.first:
+        ; No scan of the entire directory when nothing was selected.
+        ; Keep the full repaint as a fallback until every write succeeds.
+        st      DRAW_PENDING(a6)
+        bsr     selection_set_single
+        exg     d4,d5
+        subq.l  #1,d5
+        bsr     window_draw_entry
+        bsr     window_paint_status
+        tst.l   DRAW_ERROR(a6)
+        bne.s   .done
+        clr.b   DRAW_PENDING(a6)
+.done:
+        movem.l (sp)+,d4-d7/a2
+        rts
 
 ;------------------------------------------------------------------------------
 ; selection_clear / selection_all

@@ -41,6 +41,12 @@ app_main:
         clr.w   (a0)+
         dbra    d0,.clear_state
 
+        ; MT.INF returns an ASCII version. Sinclair QDOS and Minerva
+        ; report 1.xx. SMSQ/E reports 2.xx or later.
+        moveq   #SMS_INFO,d0
+        trap    #1
+        cmpi.l  #'2.00',d2
+        slo     QDOS_HOST(a6)
         bsr     config_start
         move.l  d0,-(sp)
         bsr     window_open
@@ -327,6 +333,27 @@ bytes_copy:
         rts
 
 ;------------------------------------------------------------------------------
+; heap_allocate / heap_release
+; Input: D1.L bytes to allocate for this job, or A0 owned block to free.
+; Output: D0.L status, A0 new block on allocation success. Modifies D0-D3,
+; A0-A1 and CCR. QDOS heap calls may overwrite A2 and A3, including the
+; caller's vector descriptor and its replacement storage on JS ROMs.
+;------------------------------------------------------------------------------
+heap_allocate:
+        moveq   #JOB_CURRENT,d2
+        moveq   #0,d3
+        moveq   #SMS_ACHP,d0
+        bra.s   heap_call
+heap_release:
+        moveq   #SMS_RCHP,d0
+heap_call:
+        movem.l a2-a3,-(sp)
+        trap    #1
+        movem.l (sp)+,a2-a3
+        tst.l   d0
+        rts
+
+;------------------------------------------------------------------------------
 ; vector_free
 ; Input: A2 vector descriptor. Output: descriptor empty, D0.L heap status
 ; (zero for an empty vector). Modifies D0-D3, A0-A1 and CCR.
@@ -337,16 +364,35 @@ vector_free:
         movea.l d0,a0
         clr.l   VEC_DATA(a2)
         clr.l   VEC_COUNT(a2)
-        moveq   #SMS_RCHP,d0
-        trap    #1
+        bsr     heap_release
 .done:
         rts
 
 ;------------------------------------------------------------------------------
-; thing_call / thing_entry
-; Input: D0 SMS Thing key and D1-D3/A0 for that operation. Output: D0.L
+; qdos_system_read
+; Input: A1 read-only routine, A0 its argument. Output: D0 and A1 from
+; the routine. Preserves other registers and the user stack. Modifies CCR.
+; MT.INF obtains the system base before switching stacks. Run only bounded
+; list walks with no traps or allocation on the supervisor stack. Return
+; to user mode before restoring the saved registers from the user stack.
+;------------------------------------------------------------------------------
+qdos_system_read:
+        movem.l d1-d2/a0/a6,-(sp)
+        moveq   #SMS_INFO,d0
+        trap    #1
+        movea.l a0,a6
+        movea.l 8(sp),a0
+        trap    #0
+        jsr     (a1)
+        andi.w  #$dfff,sr
+        movem.l (sp)+,d1-d2/a0/a6
+        rts
+
+;------------------------------------------------------------------------------
+; thing_call / thing_entry / thing_find
+; Input: A6 state, D0 SMS Thing key and D1-D3/A0 for that operation. Output: D0.L
 ; status and Thing results, or ERR_FDNF if the Thing utility is unavailable.
-; Modifies D0-D3, A0-A2 and CCR. Find the system Thing vector under SMS.XTOP,
+; Modifies D0-D3, A0-A2 and CCR. Find the system Thing vector under supervisor protection,
 ; then call it in user mode, as in the SMSQ/E gu_thvec/gu_thjmp helpers.
 ;------------------------------------------------------------------------------
 thing_call:
@@ -361,8 +407,15 @@ thing_call:
         rts
 
 thing_entry:
+        tst.b   QDOS_HOST(a6)
+        beq.s   .sms
+        lea     thing_find(pc),a1
+        bra.s   qdos_system_read
+.sms:
         moveq   #SMS_XTOP,d0
         trap    #1
+; A6 now addresses system variables. Return the utility entry in A1.
+thing_find:
         move.l  SYS_THGL(a6),d0
 .next:
         beq.s   .missing
