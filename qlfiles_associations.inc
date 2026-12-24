@@ -238,6 +238,7 @@ association_unchanged:
 ; association_resolve
 ; Input: D0.B native type, A6 with the selected leaf in SELECT_NAME.
 ; Output: FILE_DEFAULT, FILE_VIEWER and FILE_EDITOR for this selection.
+; D1.L is zero only if neither a specific nor a fallback rule matched.
 ; Modifies D0-D3, A0-A1 and CCR. References are borrowed from RULES only
 ; until the next preferences reload. Never probe a device while matching.
 ; Priority: exact leaf, longest matching suffix, QDOS type, then fallback.
@@ -335,6 +336,9 @@ association_resolve:
         moveq   #FILE_ASK,d4
 .store:
         move.b  d4,FILE_DEFAULT(a6)
+        move.l  a3,d1
+        move.l  a4,d0
+        or.l    d0,d1
         movem.l (sp)+,d4-d7/a2-a4
         rts
 ; A2 rule overlays specified paths and returns its default in D4.W.

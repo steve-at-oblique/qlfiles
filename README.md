@@ -55,7 +55,7 @@ bytes of dataspace.
 
 | To | Action |
 | --- | --- |
-| Open another QL Files window | Press **Ctrl+N** while browsing. The new window opens to the right, left, below or above the current one wherever it fits. If space is tight, the windows overlap with a small offset when possible. A full-screen window may open a slightly smaller copy. The original keeps its location and selection. |
+| Open another QL Files window | Press **Ctrl+N** while browsing. The new window shifts diagonally when space permits. When there’s room, a small gap separates the windows. Otherwise the windows overlap. A full-screen window may open a slightly smaller copy. The original keeps its location and selection. |
 | Open a location | Click a drive in **Devices** or a shortcut in **Favorites**. |
 | Enter a folder | Double-click a row marked **>** or right-click it and choose **Open**. |
 | Go up | Click **^** for the parent folder or click a folder name in the path bar to jump to it. |
@@ -194,7 +194,7 @@ errors or **[Done]** to close the report. Earlier deletions still apply.
 - Right-click a single file and choose **Properties** to see its name, full
   path, size in bytes, QDOS type, available timestamps and executable
   dataspace. **Viewer** and **Editor** show the associated programs.
-  **Double-click** shows the action for this file. Close this read-only
+  **Double-click** shows the QL Files action before any FileInfo II fallback. Close this read-only
   dialog with **[Done]**, **[X]**, Return or Escape.
 
 ## Open files in a viewer or editor
@@ -218,9 +218,31 @@ without launching or saving.
 
 Right-click a file to choose **View** or **Edit** whenever those programs
 are configured. Check **Properties** for the full program paths and the
-current double-click action. For executables, use **[Apps]** with a
+configured QL Files double-click action. For executables, use **[Apps]** with a
 `#1` rule to assign a viewer or editor. **Open With...** is available
 only for data files.
+
+### Open a data file with FileInfo II
+
+If you use FileInfo II, load your configured copy with
+`LRESPR win1_FileInfo2_bin` (adjust the path as needed). QL Files detects
+it when you open a data file or its menu. Both FileInfo II and QMenu are
+optional.
+
+- Right-click one data file. **Open with FileInfo II** appears when
+  FileInfo II offers an action for that file. Choosing it leaves your
+  QL Files settings unchanged.
+- On double-click, any matching QL Files rule takes priority, including
+  **Auto**, **Menu**, type rules and the QL Files `*` rule. With no matching
+  rule, an eligible FileInfo II extension opens automatically. The menu
+  shows **Open with FileInfo II** first in this case.
+- If only the FileInfo II `*` wildcard matches, double-click still opens
+  the usual menu. Choose **Open with FileInfo II** to use the wildcard.
+  Executables and folders keep their usual behavior.
+
+FileInfo II starts the program and handles multiple actions. With QMenu
+it can offer a choice. Escape cancels that choice. Without QMenu it uses
+the first eligible action. A failed launch can display **Run failed**.
 
 ### Set up a viewer or editor for a file type
 

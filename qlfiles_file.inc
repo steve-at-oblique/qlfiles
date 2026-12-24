@@ -28,20 +28,39 @@ file_activate:
         bne.s   .done
         bsr     file_resolve_row
         cmpi.b  #FILE_ASK,FILE_DEFAULT(a6)
-        beq     popup_menu
-        bra     file_default_action
+        bne     file_default_action
+        ; The first click already selected this row. Share the menu probe
+        ; so a miss or a wildcard needs no second lookup.
+        bsr.s   file_menu_items
+        cmpi.b  #FILE_FI2,FILE_DEFAULT(a6)
+        beq     fileinfo_open
+        moveq   #POP_MENU_ONE,d2
+        bra     popup_position_menu
 .done:
         rts
 
 ;------------------------------------------------------------------------------
-; file_menu_prepare
+; file_menu_prepare / file_menu_items
+; Items takes the resolved row and D1.L rule match from file_resolve_row.
 ; Input: A2 single selected file, A6 state. Output: available commands in
 ; display order. Drawing and clicking share this list. Modifies D0-D3,
 ; A0-A1 and CCR. The last five commands stay together for every file.
 ;------------------------------------------------------------------------------
 file_menu_prepare:
         bsr     file_resolve_row
+file_menu_items:
+        cmpi.b  #TYPE_EXEC,ROW_TYPE(a2)
+        beq.s   .start
+        moveq   #0,d3
+        bsr     fileinfo_call
+.start:
         lea     FILE_MENU_ITEMS(a6),a0
+        cmpi.b  #FILE_FI2,FILE_DEFAULT(a6)
+        bne.s   .local
+        move.b  #FILE_FI2,(a0)+
+        move.b  #FILE_WITH,(a0)+
+        bra.s   .manage
+.local:
         cmpi.b  #FILE_SAVED,FILE_DEFAULT(a6)
         bne.s   .role
         move.b  #FILE_SAVED,(a0)+
@@ -58,6 +77,9 @@ file_menu_prepare:
         bra.s   .roles
 .with:
         move.b  #FILE_WITH,(a0)+
+        tst.l   d0
+        bne.s   .roles
+        move.b  #FILE_FI2,(a0)+
 .roles:
         tst.l   FILE_VIEWER(a6)
         beq.s   .editor
@@ -105,6 +127,8 @@ file_menu_action:
 file_default_action:
         move.b  FILE_DEFAULT(a6),d0
 file_dispatch:
+        cmpi.b  #FILE_FI2,d0
+        beq     fileinfo_open
         cmpi.b  #FILE_SAVED,d0
         bne.s   .plain
         lea     ACTION_PATH(a6),a0
@@ -418,6 +442,11 @@ file_properties:
 ; the complete path and original case for launching and Properties.
 ;------------------------------------------------------------------------------
 file_menu_label:
+        lea     fileinfo_label(pc),a1
+        cmpi.w  #FILE_FI2,d0
+        bne.s   .local
+        rts
+.local:
         cmpi.w  #FILE_OPEN,d0
         bne     association_action_name
         movem.l d4/a2,-(sp)
@@ -683,7 +712,7 @@ error_file_not_exec: dc.w 26
 ; file_resolve_row / file_resolve_path
 ; Input: A2 selected row, or D0.B header type with ACTION_PATH already set.
 ; Output: A6 physical path, roles and effective default. Modifies D0-D3,
-; A0-A1 and CCR. Only executable rows can override an association.
+; A0-A1 and CCR. For data, D1.L is zero if no QL Files rule matched.
 ;------------------------------------------------------------------------------
 file_resolve_row:
         bsr     action_row_path
@@ -802,3 +831,106 @@ parameters_apply:
         moveq   #ERR_ORNG,d0
 .return:
         rts
+
+;------------------------------------------------------------------------------
+; fileinfo_open / fileinfo_call
+; Input: A6 ACTION_PATH, D3.L key for Call (0 checks eligibility, -1 runs
+; with the best available facilities). On check, D1.L is the local match.
+; Output: Call returns D0.L status. A successful check with no local rule
+; and a specific extension sets FILE_DEFAULT. Properties never probes.
+; Open reports launch failures except Escape. Modifies D0-D3, A0-A1 and CCR.
+; FileInfo II 3.50 section 12.6. Release every successful use, discarding
+; borrowed pointers before returning. Never redirect the browser console.
+;------------------------------------------------------------------------------
+fileinfo_open:
+        moveq   #-1,d3
+        bsr.s   fileinfo_call
+        cmpi.l  #ERR_NC,d0
+        bne     file_launch_result
+        rts
+
+fileinfo_call:
+        movem.l d4-d5/a2-a4,-(sp)
+        move.l  d1,d5
+        move.l  d3,d4
+        lea     fileinfo_name(pc),a0
+        moveq   #JOB_CURRENT,d1
+        move.l  #'VECT',d2
+        moveq   #0,d3
+        moveq   #SMS_UTHG,d0
+        bsr     thing_call
+        tst.l   d0
+        bne.s   .done
+        lea     ACTION_PATH(a6),a0
+        moveq   #-1,d1
+        move.l  d4,d3
+        lea     TH_CODE(a1),a4
+        move.l  #'CALL',d0
+        jsr     (a4)
+        or.l    d4,d5                         ; launch or local rule
+        bne.s   .free
+        tst.l   d0
+        bne.s   .free
+        bsr.s   fileinfo_exact
+        moveq   #0,d0                         ; wildcard still usable by menu
+.free:
+        move.l  d0,d4
+        lea     fileinfo_name(pc),a0
+        moveq   #JOB_CURRENT,d1
+        moveq   #SMS_FTHG,d0
+        bsr     thing_call
+        move.l  d4,d0
+.done:
+        movem.l (sp)+,d4-d5/a2-a4
+        rts
+
+;------------------------------------------------------------------------------
+; fileinfo_exact
+; Input: A4 acquired VECT, A6 eligible file with no local rule. Output:
+; select FileInfo II for double-click only for an explicit extension.
+; Modifies D0-D3, A0-A3 and CCR. CALL includes the joker. SCAN with D2=0
+; excludes it and allocates no action array. Pack 1..4 bytes from the
+; leaf only, lower case and right justified as required by SCAN.
+;------------------------------------------------------------------------------
+fileinfo_exact:
+        lea     SELECT_NAME(a6),a0
+        move.w  (a0)+,d2
+        adda.w  d2,a0
+        moveq   #0,d1
+        moveq   #0,d3
+.next:
+        subq.w  #1,d2
+        bmi.s   .done
+        moveq   #0,d0
+        move.b  -(a0),d0
+        cmpi.b  #'_',d0
+        beq.s   .scan
+        cmpi.b  #'.',d0
+        beq.s   .scan
+        cmpi.b  #'*',d0
+        beq.s   .done
+        cmpi.w  #32,d3
+        beq.s   .done
+        bsr     name_fold
+        lsl.l   d3,d0
+        or.l    d0,d1
+        addq.w  #8,d3
+        bra.s   .next
+.scan:
+        tst.l   d1
+        beq.s   .done
+        moveq   #0,d2
+        move.l  #'SCAN',d0
+        jsr     (a4)
+        tst.l   d0
+        bne.s   .done
+        tst.w   d2
+        beq.s   .done
+        move.b  #FILE_FI2,FILE_DEFAULT(a6)
+.done:
+        rts
+
+fileinfo_name:  dc.w    22
+                dc.b    'FileInfo II extensions'
+fileinfo_label: dc.w    21
+                dc.b    'Open with FileInfo II',0

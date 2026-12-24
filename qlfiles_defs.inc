@@ -160,6 +160,7 @@ FILE_RENAME     equ     10
 FILE_DELETE     equ     11
 FILE_SAVED      equ     12
 FILE_OPEN       equ     15                      ; dynamic label supplied by file_menu_label
+FILE_FI2        equ     16
 FOLDER_OPEN     equ     13
 FOLDER_FAVORITE equ     14
 

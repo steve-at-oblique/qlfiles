@@ -268,30 +268,31 @@ window_instance:
         move.l  (a0),RECT_X(a1)
         lea     WIN_LIMITS(a6),a0
 
-        ; Try right, left, below and above before allowing any overlap.
+        ; Leave a gap between adjacent windows and stagger the other
+        ; axis too. Try right, left, below and above before overlapping.
         moveq   #0,d3
         bsr.s   window_instance_axis
-        bne.s   .done
-        addq.l  #2,a0
+        addq.l  #2,a0                          ; address adds preserve Z
         addq.l  #2,a1
+        bne.s   .shift
         bsr.s   window_instance_axis
-        bne.s   .done
-        ; Stagger on both axes. If the parent fills the screen, free
-        ; a title row first, or a horizontal strip at minimum height.
-        moveq   #INSTANCE_STEP,d3
+        bne.s   .shift_x
+
+        ; A full-screen parent leaves no room to move. Free a title
+        ; row and a strip on the left, subject to the layout minimums.
         move.l  WIN_LIMITS(a6),d0
         cmp.l   PREF_RECT(a6),d0
         bne.s   .stagger
-        cmpi.w  #MIN_ROWS*CHAR_H,(a1)
-        ble.s   .strip
         subi.w  #CHAR_H,(a1)
-        bra.s   .stagger
-.strip:
-        sub.w   d3,PREF_RECT+RECT_W(a6)         ; layout enforces minimum
+        subi.w  #INSTANCE_STEP,PREF_RECT+RECT_W(a6)
 .stagger:
+        moveq   #INSTANCE_STEP,d3
         bsr.s   window_instance_axis
+.shift_x:
         subq.l  #2,a0
         subq.l  #2,a1
+.shift:
+        moveq   #INSTANCE_STEP,d3
         bra.s   window_instance_axis
 .done:
         rts
@@ -321,6 +322,7 @@ window_instance_axis:
         bra.s   .back
 .fit:
         move.w  (a1),d2
+        addq.w  #OUTER_MARGIN,d2
         cmp.w   d2,d0
         bge.s   .forward
         cmp.w   d2,d1
