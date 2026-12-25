@@ -18,7 +18,7 @@ WITH_KEY_LIMIT  equ     FORM_COLS-BUTTON_LEFT-WITH_CHOICE_COL-3*APPS_CHOICE_W+1
 
 ;------------------------------------------------------------------------------
 ; with_click
-; Input: D4.W column within dialog, D5.W relative row, D7.W popup kind,
+; Input: D4.W column, D5.W relative row, D6.B Hit or Space, D7.W popup kind,
 ; A6 form state. Output: dispatch only active cells. Modifies D0-D5, A0-A2
 ; and CCR. Common title and button hits have already been handled.
 ;------------------------------------------------------------------------------

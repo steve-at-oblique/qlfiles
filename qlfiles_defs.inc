@@ -214,6 +214,7 @@ CLOSE_WIDTH     equ     3
 MIN_COLS        equ     54
 MIN_ROWS        equ     14                      ; fits the Open With dialog
 INSTANCE_TAG    equ     $0051464e               ; private EXEC command, NUL + QFN
+INSTANCE_JOY    equ     $0051464a               ; NUL + QFJ, QDOS joystick child
 INSTANCE_LEN    equ     4+RECT_SIZE             ; tag and launching window
 DEFAULT_WIN_W   equ     640
 DEFAULT_WIN_H   equ     480
@@ -439,6 +440,7 @@ PARAM_COUNT     equ     PARAM_EXISTED+1         ; word populated entries
 PARAM_TABLE     equ     PARAM_COUNT+2
 QDOS_HOST       equ     PARAM_TABLE+PARAM_SLOTS*PARAM_SIZE ; byte, nonzero on QDOS
 HOME_OVERRIDE   equ     QDOS_HOST+1             ; byte: -h length, 0 absent, $ff invalid
-APP_STATE       equ     HOME_OVERRIDE+1
+JOYSTICK        equ     HOME_OVERRIDE+1         ; byte: PTR_GEN owns plain Up/Down
+APP_STATE       equ     JOYSTICK+2               ; keep EXEC stack word aligned
 JOB_STACK       equ     4096                    ; bounded 36-byte directory recursion
 JOB_DATA        equ     APP_STATE+JOB_STACK

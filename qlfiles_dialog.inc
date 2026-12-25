@@ -15,6 +15,27 @@ FORM_RIGHT_COL  equ     FORM_COLS-BUTTON_LEFT-8 ; [Cancel]
 FORM_FOOT_ROWS  equ     2                       ; button row and bottom margin
 
 ;------------------------------------------------------------------------------
+; dialog_edit_hit
+; Input: D6.B Hit, A6 state. Output: Z set to type a space immediately,
+; clear to test controls at D4.W column, D5.W row. D6.B is Space if held,
+; Hit otherwise. Modifies D0-D6, A0-A1 and CCR.
+; CTL1 Fire shares the Space key. In -j mode give controls first refusal,
+; retaining the space for text entry when the pointer is over the editor.
+;------------------------------------------------------------------------------
+dialog_edit_hit:
+        bsr     popup_cell
+        moveq   #1,d1
+        bsr     window_keyrow
+        btst    #6,d1
+        beq.s   .pointer
+        moveq   #' ',d6
+        tst.b   JOYSTICK(a6)
+        rts
+.pointer:
+        tst.b   d6
+        rts
+
+;------------------------------------------------------------------------------
 ; dialog_button
 ; Input: D4.W column and D5.W row relative to the dialog, A6 popup state.
 ; Output: D0.L and CCR positive for the primary button, negative for [X]

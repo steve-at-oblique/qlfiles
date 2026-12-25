@@ -269,7 +269,8 @@ window_instance:
         addi.w  #INSTANCE_LEN,d0
         cmp.w   (a0)+,d0
         bne.s   .done
-        cmpi.l  #INSTANCE_TAG,(a0)+
+        bsr     instance_tag
+        cmp.l   (a0)+,d0
         bne.s   .done
         move.b  #3,PREF_ORIGIN(a6)
         lea     PREF_RECT(a6),a1
@@ -567,9 +568,9 @@ window_fit_display:
 ; Input: D0.W DRAG_MOVE or DRAG_SIZE, A6 state after a Hit. Output: D0.L
 ; zero to continue or a restore error. Modifies D0-D3, A0-A1 and CCR.
 ; Temporarily gives the primary console a screen-sized drawing area. PE owns
-; the save areas for any covered windows. While the button is held, only the
-; four XOR edges change. Read the current limits at the start of each
-; gesture. Layout and preferences are applied on release.
+; the save areas for any covered windows. Only the four XOR edges change
+; during a gesture. Apply on mouse release or a second joystick Hit.
+; Escape restores the original window without saving the proposed layout.
 ;------------------------------------------------------------------------------
 window_frame_drag:
         movem.l d4-d7/a3-a5,-(sp)
@@ -587,8 +588,12 @@ window_frame_drag:
         tst.l   d0
         bne     .error
         movea.l a1,a3
-        tst.b   PE_BUTTON(a3)                  ; a keyboard Hit cannot start a drag
+        tst.b   PE_BUTTON(a3)                  ; held mouse takes priority even with -j
+        bne.s   .limits
+        tst.b   JOYSTICK(a6)
         beq     .done
+        bset    #2,d7                          ; Fire / Space toggles the grab
+.limits:
         bsr     window_read_limits
         tst.l   d0
         bne     .error
@@ -597,6 +602,8 @@ window_frame_drag:
         bne     .error
         move.l  WIN_RECT(a6),(a4)
         move.l  WIN_RECT+RECT_X(a6),RECT_X(a4)
+        btst    #2,d7
+        bne     .expand                        ; show the grab before the first move
 .read:
         movea.l WIN_CHANNEL(a6),a0
         lea     POINTER(a6),a1
@@ -613,6 +620,13 @@ window_frame_drag:
 .key:
         cmpi.b  #KEY_ESCAPE,POINTER+PP_KEY(a6)
         beq     .cancel
+        btst    #2,d7
+        beq.s   .pointer
+        cmpi.b  #KEY_HIT,POINTER+PP_KEY(a6)
+        bne.s   .pointer
+        movea.l a4,a1
+        bsr     window_frame_target            ; include movement on the final Hit
+        bra     .release
 .pointer:
         cmp.l   d6,d1
         beq.s   .button
@@ -620,6 +634,8 @@ window_frame_drag:
         movea.l a4,a1
         bsr     window_frame_target
 .button:
+        btst    #2,d7
+        bne.s   .compare                       ; joystick frame is already visible
         ; OUTL can suppress the reported Hit until release. The raw mouse
         ; state also works outside the old window, where RPTR omits buttons.
         tst.b   PE_BUTTON(a3)
@@ -939,10 +955,15 @@ window_event:
 .refresh_test:
         cmpi.b  #KEY_F5,d6
         beq     .refresh
+        ; CTL1 also generates cursor strokes as PTR_GEN moves the pointer.
+        ; In joystick mode, leave plain Up/Down to PE in the browser only.
+        tst.b   JOYSTICK(a6)
+        bne.s   .page_keys
         cmpi.b  #KEY_UP,d6
         beq     .list_up
         cmpi.b  #KEY_DOWN,d6
         beq     .list_down
+.page_keys:
         cmpi.b  #KEY_PAGE_UP,d6
         beq     .page_up
         cmpi.b  #KEY_PAGE_DOWN,d6

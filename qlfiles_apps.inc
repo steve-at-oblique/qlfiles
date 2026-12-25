@@ -187,11 +187,8 @@ apps_event:
         beq     popup_close
         cmpi.b  #KEY_HIT,d6
         bne.s   .return
-        moveq   #1,d1
-        bsr     window_keyrow
-        btst    #6,d1
-        beq     apps_click
-        moveq   #' ',d6
+        bsr     dialog_edit_hit
+        bne     apps_click
 .return:
         cmpi.b  #KEY_DO,d6
         bne.s   .key
@@ -209,15 +206,7 @@ apps_event:
         beq.s   .move
         cmpi.b  #APPS_TAB,d6
         beq.s   .move
-        move.w  EDIT_NAME(a6),d4
-        bsr     popup_edit_key
-        cmp.w   EDIT_NAME(a6),d4
-        beq.s   .done
-        st      APPS_DIRTY(a6)
-        tst.l   APPS_MESSAGE(a6)
-        bne     apps_reset_message
-.done:
-        rts
+        bra.s   apps_edit_key
 .move:
         bsr     apps_store
         moveq   #0,d1
@@ -241,15 +230,32 @@ apps_event:
         bge     apps_focus
         move.w  d2,d0
         bra     apps_focus
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; apps_edit_key
+; Input: D6.B key, A6 active draft. Output: edit field and update dirty
+; state and message. Modifies D0-D2, D4, A0-A1 and CCR.
+;------------------------------------------------------------------------------
+apps_edit_key:
+        move.w  EDIT_NAME(a6),d4
+        bsr     popup_edit_key
+        cmp.w   EDIT_NAME(a6),d4
+        beq.s   .done
+        st      APPS_DIRTY(a6)
+        tst.l   APPS_MESSAGE(a6)
+        bne     apps_reset_message
+.done:
+        rts
 
 ;------------------------------------------------------------------------------
 ; apps_click
-; Input: D7.W form kind, A6 pointer and draft. Output: position the caret,
-; choose an action, navigate rules or invoke a button. Modifies D0-D5,
-; A0-A2 and CCR. Ignore clicks outside this dialog.
+; Input: D4.W column, D5.W row, D6.B Hit or Space, D7.W form, A6 draft.
+; Output: position the caret, choose an action, navigate rules or invoke a
+; button. Modifies D0-D5, A0-A2 and CCR. Ignore mouse clicks outside the form.
 ;------------------------------------------------------------------------------
 apps_click:
-        bsr     popup_cell
         cmpi.w  #FORM_COLS,d4
         bhs.s   .done
         cmpi.w  #FORM_ROWS,d5
@@ -274,6 +280,8 @@ apps_click:
         beq.s   .field
         dbra    d0,.find
 .done:
+        cmpi.b  #' ',d6
+        beq.s   apps_edit_key
         rts
 .field:
         move.w  d0,d5
@@ -297,13 +305,18 @@ apps_select_action:
 
 ;------------------------------------------------------------------------------
 ; apps_click_field
-; Input: D4.W dialog column, D5.W field index, A6 form. Output: select
-; the field and place the caret in the visible text. Clicking its label
-; keeps the initial end position. Modifies D0-D4, A0-A1 and CCR.
+; Input: D4.W dialog column, D5.W field index, D6.B Hit or Space, A6 form.
+; Output: select the field and place the caret, or type Space in the active
+; field. Clicking a label keeps the initial end position.
+; Modifies D0-D4, A0-A1 and CCR.
 ;------------------------------------------------------------------------------
 apps_click_field:
         cmp.w   APPS_FIELD(a6),d5
-        beq.s   .caret
+        bne.s   .focus
+        cmpi.b  #' ',d6
+        beq     apps_edit_key
+        bra.s   .caret
+.focus:
         bsr     apps_store
         move.w  d5,d0
         bsr     apps_focus

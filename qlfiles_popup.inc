@@ -441,14 +441,8 @@ popup_event:
 .name_key:
         cmpi.b  #KEY_HIT,d6
         bne     .name_enter
-        moveq   #1,d1
-        bsr     window_keyrow
-        btst    #6,d1                         ; PE maps Space to Hit
-        beq.s   .name_click
-        moveq   #' ',d6
-        bra     .edit_key
-.name_click:
-        bsr     popup_cell
+        bsr     dialog_edit_hit
+        beq     .edit_key
         bsr     dialog_button
         bmi     .dismiss
         bne     .primary
@@ -459,6 +453,8 @@ popup_event:
         cmpi.w  #DOUBLE_ROW,d5
         beq     .option
 .field_click:
+        cmpi.b  #' ',d6
+        beq     .edit_key
         bsr     dialog_edit_row
         cmp.w   d0,d5
         bne     .done

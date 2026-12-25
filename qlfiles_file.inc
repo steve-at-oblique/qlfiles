@@ -248,7 +248,8 @@ file_new_instance:
 .launch:
         move.l  WIN_RECT+RECT_X(a6),-(sp)
         move.l  WIN_RECT(a6),-(sp)
-        move.l  #INSTANCE_TAG,-(sp)
+        bsr     instance_tag
+        move.l  d0,-(sp)
         move.w  d1,-(sp)
         movea.l sp,a1
         lea     ACTION_PATH(a6),a0

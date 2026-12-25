@@ -56,7 +56,7 @@ exec_command:
 ; range from exec_command. Output: A0..A1 value without surrounding spaces,
 ; D1.L length or -1 if absent. Modifies D0-D2, A0-A1 and CCR.
 ; SMSQ/E retains its single leading -s and the whole comma-separated list.
-; QDOS also accepts -h in either order. Spaces inside a path are literal
+; QDOS accepts -h, -s and -j in any order. Spaces inside a path are literal
 ; unless followed by a separate option. Never scan a binary Ctrl+N command.
 ;------------------------------------------------------------------------------
 exec_option:
@@ -86,7 +86,7 @@ exec_find_option:
         cmpi.b  #'-',(a0)
         bne.s   .scan
         ; A hyphen in the directory name only starts another option
-        ; when the complete word is -h or -s.
+        ; when the complete word is -h, -j or -s.
         move.l  a1,d1
         sub.l   a0,d1
         cmpi.l  #2,d1
@@ -98,6 +98,8 @@ exec_find_option:
         move.b  1(a0),d1
         andi.b  #$df,d1
         cmpi.b  #'H',d1
+        beq.s   .boundary
+        cmpi.b  #'J',d1
         beq.s   .boundary
         cmpi.b  #'S',d1
         bne.s   .scan
@@ -146,29 +148,52 @@ exec_spaces:
         rts
 
 ;------------------------------------------------------------------------------
+; instance_tag
+; Input: A6 state. Output: D0.L private command tag, CCR modified.
+; Keep the original command layout and length for both kinds of child.
+;------------------------------------------------------------------------------
+instance_tag:
+        move.l  #INSTANCE_TAG,d0
+        tst.b   JOYSTICK(a6)
+        beq.s   .done
+        move.l  #INSTANCE_JOY,d0
+.done:
+        rts
+
+;------------------------------------------------------------------------------
 ; config_locate
 ; Input: A6 zeroed job state. Output: derives CONFIG_DIRECTORY from the
-; QDOS override or registered launch directory. Leaves it empty if unavailable
-; or too long. Modifies D0-D3, A0-A1 and CCR. Called once before startup
-; reads preferences. The launch directory stays fixed while browsing.
+; QDOS override or registered launch directory and sets JOYSTICK for -j.
+; Leaves the directory empty if unavailable or too long. Modifies D0-D3,
+; A0-A1 and CCR. Called once at startup before reading preferences.
 ;------------------------------------------------------------------------------
 config_locate:
         tst.b   QDOS_HOST(a6)
         beq.s   .registered
         bsr     exec_command
         cmpi.l  #INSTANCE_LEN,d1
-        bls.s   .option
+        blo.s   .option
         tst.w   APP_STATE(a6)
         bne.s   .option
         cmpi.l  #INSTANCE_TAG,(a0)
+        beq.s   .child
+        cmpi.l  #INSTANCE_JOY,(a0)
         bne.s   .option
-        ; Ctrl+N supplies the normalized directory after its rectangle.
+        st      JOYSTICK(a6)
+.child:
+        ; Without an explicit directory the child still uses HOME.
+        cmpi.l  #INSTANCE_LEN,d1
+        beq.s   .registered
         lea     INSTANCE_LEN(a0),a0
         subi.l  #INSTANCE_LEN,d1
         bra.s   .copy
 .option:
-        moveq   #'H',d3
+        moveq   #'J',d3
         bsr     exec_find_option
+        tst.l   d1                              ; only a standalone flag has length zero
+        seq     JOYSTICK(a6)
+        moveq   #'H',d3
+        bsr     exec_option
         tst.l   d1
         bmi.s   .registered
 .copy:

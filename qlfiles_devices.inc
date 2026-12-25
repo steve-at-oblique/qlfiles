@@ -208,13 +208,13 @@ devices_collect:
         beq.s   .exclude
         tst.b   d7
         beq.s   .extended
-        ; QDOS guarantees only the usage name. Avoid spinning Microdrives,
-        ; allocating RAM disks or opening pseudo-devices during the scan.
+        ; QDOS guarantees only the usage name. RD 2.11 uses the same
+        ; drive map field as SMSQ/E. Never open RAM units to discover them.
         ; Explicit paths remain usable even for an excluded device.
         cmpi.l  #'MDV'<<8,d5
         beq.s   .exclude
         cmpi.l  #'RAM'<<8,d5
-        beq.s   .exclude
+        beq.s   .ram_units
         cmpi.l  #'DEV'<<8,d5
         beq.s   .exclude
         cmpi.l  #'PTH'<<8,d5
@@ -249,6 +249,7 @@ devices_collect:
 .check_ram:
         cmpi.l  #'RAM'<<8,d0
         bne.s   .saved
+.ram_units:
         move.b  #DRV_RAM,DRV_KIND(a2)
         lea     SYS_FSDD(a6),a1
         moveq   #SYS_FSD_COUNT-1,d3

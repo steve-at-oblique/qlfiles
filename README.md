@@ -13,7 +13,8 @@ programs and choose which viewer or editor opens each kind of file.
 
 - A Sinclair QL or emulator running SMSQ/E or QDOS (including Minerva)
   with the Pointer Environment. On QDOS, see the setup below before starting.
-- A mouse and a display of at least 324 × 140 pixels.
+- A display of at least 324 × 140 pixels and a way to move the pointer.
+  On QDOS or Minerva you can use a mouse, cursor keys or a CTL1 joystick.
 - At least one directory device. On QDOS use a Level 2 driver for real
   directories. Set up any remote servers before accessing them in QL Files.
 - To save settings and share the clipboard, install QL Files in a writable
@@ -36,8 +37,9 @@ upgrading, install the new executable in the same directory. See
 
 ### Start on QDOS or Minerva
 
-Load `PTR_GEN` and your mouse driver. With Toolkit II, use `EX` and give
-`-h` the directory containing `qlfiles`. For example, if you installed
+Load `PTR_GEN`. If you use a mouse, load its driver too.
+With Toolkit II, use `EX` and give `-h` the directory containing
+`qlfiles`. For example, if you installed
 QL Files in the root of `WIN1_`, enter
 
 ```basic
@@ -52,12 +54,25 @@ EX win1_tools_qlfiles;"-h win1_tools_"
 
 Keep the executable named `qlfiles`. QL Files uses this directory for
 settings, the shared clipboard and **Ctrl+N**, even after you browse
-another drive. New windows inherit the directory. You can combine the
-options in either order, for example `EX win1_qlfiles;"-h win1_ -s flp"`.
+another drive. New windows inherit the directory.
+
+If moving a CTL1 joystick or pressing a cursor key also scrolls the file
+listing, add `-j`. Up and Down then move the pointer without scrolling
+the listing. Use Fire or Space to select and Enter for the right-click
+action. Fire and Space share a key. With `-j`, either can activate a
+dialog button under the pointer. To type a space, move the pointer
+over the active text field first.
+
+**Ctrl+N** windows inherit `-j`. You can combine `-j`, `-h` and
+`-s` in any order on QDOS and Minerva.
+
+```basic
+EW ram1_qlfiles;"-h ram1_ -s flp,win,qub -j"
+```
 
 With `-h`, QL Files needs no `WMAN`, `HOT_REXT` or HOME extension.
 The option takes precedence over HOME on QDOS. SMSQ/E continues to
-use its registered launch path and ignores `-h`.
+use its registered launch path. The `-h` and `-j` options are for QDOS and Minerva.
 
 If you already use the [standalone HOME Thing](https://wlenerz.com/qlstuff/home_thing.zip),
 you can omit `-h`. Load `HOT_REXT` before HOME and register the full
@@ -67,7 +82,9 @@ Without either source of the path you can browse, but you may see
 **Settings error -12**.
 
 On QDOS, alternating grey rows use a black background. Automatic discovery
-uses driver names as configured and skips MDV, RAM, DEV, PTH, SUB and SNET.
+uses driver names as configured and skips MDV, DEV, PTH, SUB and SNET.
+With RD 2.11 using the name `RAM`, QL Files lists existing RAM disks
+without creating new ones. Press **F5** after creating another disk.
 Use **[Path]** to enter a location directly, or `-s` to exclude another
 name if you have renamed a driver.
 
@@ -87,7 +104,7 @@ EX win1_qlfiles
 ```
 
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `19374`
+skip the 30-byte header and save only the program bytes. Specify `19376`
 bytes of dataspace.
 
 ## Browse directories
@@ -105,7 +122,8 @@ bytes of dataspace.
 
 Click **Name**, **Size** or **Modified** to sort. Click the heading again
 to reverse the order. Folders always appear first. Use the scrollbars or
-press Up, Down, Page Up or Page Down to scroll the listing.
+press Page Up or Page Down to scroll the listing. Up and Down also scroll
+one row at a time unless you started QL Files with `-j`.
 
 On QDOS, a single click normally updates just the selection highlights
 and status bar. Double-click the same row to open a folder.
@@ -359,6 +377,11 @@ reopen **[Apps]** to review the current settings.
   Drag the title bar to move the window or the **[/]** grip at the bottom
   right to resize it. An outline follows the pointer. Release the mouse button
   to apply the position or size, or press **Escape** during the drag to cancel.
+- With `-j` on QDOS or Minerva, point at the title bar to move the window
+  or the **[/]** grip to resize it. Tap **Fire** once to grab the outline.
+  Move the pointer, then tap **Fire** again to finish. **Escape** cancels.
+  You can also use **Space** if it normally selects files on your system.
+  If the window fills the screen, shrink it first to make room to move.
 - Drag the vertical divider to adjust the sidebar width.
 
 Before switching to a smaller screen mode, move and resize the entire window
@@ -485,8 +508,9 @@ to clear your exclusions. The automatic exclusions still apply.
 ### A drive or folder is missing
 
 - Press **F5** after connecting a drive or changing a mapping. Right-click
-  **Devices** and choose **Show Hidden Devices**. On SMSQ/E, RAM disks must be
-  initialized before they appear.
+  **Devices** and choose **Show Hidden Devices**. RAM disks must be
+  initialized before they appear. On QDOS and Minerva, detection depends
+  on the RAM disk driver and has been tested with RD 2.11.
 - QL Files skips network stations `N1_` through `N8_` and `I1_` through
   `I8_` for drivers named exactly `N` or `I`. On SMSQ/E it also skips SERNET, PTH
   and SUB even if renamed. NFA and SNL drives are still checked.
