@@ -38,6 +38,7 @@ IOW_SOVA        equ     $2c
 IOW_CSIZ        equ     $2d
 IOW_BLOK        equ     $2e
 IOF_FLUSH       equ     $41
+IOF_MINF        equ     $45                     ; FS.MDINF on QDOS
 IOF_SHDR        equ     $46
 IOF_RHDR        equ     $47
 IOF_LOAD        equ     $48
@@ -45,6 +46,7 @@ IOF_RNAM        equ     $4a
 IOF_DATE        equ     $4c
 IOF_MKDR        equ     $4d
 IOF_VERS        equ     $4e
+IOF_XINF        equ     $4f                     ; extended medium information
 IOW_STRT        equ     $55
 IOW_BLKT        equ     $5d
 IOP_FLIM        equ     $6c
@@ -145,6 +147,12 @@ HDR_SIZE        equ     64
 TYPE_EXEC       equ     1
 TYPE_DIR        equ     $ff
 DIR_BUFFER_SIZE equ     8*HDR_SIZE
+
+; IOF.XINF result in the directory buffer after the last record.
+IOI_ALLC        equ     $1e                     ; word bytes per allocation unit
+IOI_TOTL        equ     $20                     ; long allocation units on medium
+IOI_FREE        equ     $24                     ; long available allocation units
+SECTOR_BYTES    equ     512
 
 ; The first four values also index the association default choices.
 FILE_AUTO       equ     0
@@ -287,7 +295,9 @@ LIST_FIRST      equ     STATUS_CODE+4           ; long first visible row
 CLICK_ROW       equ     LIST_FIRST+4            ; long pending row + 1, zero if none
 CURRENT_LIST    equ     CLICK_ROW+4             ; LIST_SIZE
 NEXT_LIST       equ     CURRENT_LIST+LIST_SIZE  ; LIST_SIZE
-CURRENT_PATH    equ     NEXT_LIST+LIST_SIZE     ; PATH_SIZE
+SECTORS_FREE    equ     NEXT_LIST+LIST_SIZE     ; long available on displayed medium
+SECTORS_TOTAL   equ     SECTORS_FREE+4          ; long zero if information unavailable
+CURRENT_PATH    equ     SECTORS_TOTAL+4         ; PATH_SIZE
 NEXT_PATH       equ     CURRENT_PATH+PATH_SIZE ; PATH_SIZE
 DEVICE_SELECTED equ     NEXT_PATH+PATH_SIZE     ; counted device name or empty for Favorites
 PROBE_PATH      equ     DEVICE_SELECTED+8       ; PATH_SIZE

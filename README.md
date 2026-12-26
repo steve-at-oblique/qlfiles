@@ -104,7 +104,7 @@ EX win1_qlfiles
 ```
 
 If you use `SEXEC` to create a native executable from the direct download,
-skip the 30-byte header and save only the program bytes. Specify `19376`
+skip the 30-byte header and save only the program bytes. Specify `19382`
 bytes of dataspace.
 
 ## Browse directories
@@ -129,8 +129,21 @@ On QDOS, a single click normally updates just the selection highlights
 and status bar. Double-click the same row to open a folder.
 
 Select one item to see its full name in the status bar. Otherwise the
-status bar shows folder and file counts. Sizes are in bytes. A question
-mark means the size is unknown and a dash means the date is unavailable.
+bar shows folder and file counts. When the drive reports its capacity,
+you also see **free/total** space in 512-byte sectors, as in `DIR`.
+
+```text
+0 folders, 26 files, 14252/20400 sectors
+```
+
+The counts refer to this folder. The space figures cover the entire drive
+and update when you open or refresh a folder. Press **F5** to pick up changes
+made elsewhere. If the line would be too long, **D** stands for directories
+and **F** for files. If space information is unavailable or cannot be
+represented in 32-bit sector counts, the bar shows only the item counts.
+
+File sizes are in bytes. A question mark means the size is unknown and a
+dash means the date is unavailable.
 Widen the window to at least 360 pixels to see the time as well as the date.
 
 ## Manage files and folders

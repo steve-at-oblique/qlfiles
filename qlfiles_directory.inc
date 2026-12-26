@@ -18,7 +18,8 @@ SIZE_UNKNOWN    equ     -1                      ; impossible after header subtra
 ; Input: A6 state with proposed counted path and root length. Output: D0.L
 ; QDOS status. On success NEXT_LIST owns the arrays (unless DIRECTORY_MODE
 ; requests an inspection only). SCAN_TRANSFER lists rows without fetching
-; sizes. Normal scans return the largest known file size in D1.L. On
+; sizes. Normal scans cache free/total sectors after a successful close
+; and return the largest known file size in D1.L. On
 ; failure NEXT_LIST is empty. Modifies D0-D3, A0-A1 and CCR.
 ; Owns its channel until it closes.
 ;------------------------------------------------------------------------------
@@ -102,6 +103,9 @@ directory_scan:
 .end_of_stream:
         tst.w   d7
         bne.s   .bad_stream
+        tst.b   DIRECTORY_MODE(a6)
+        bne.s   .exact_ancestor
+        bsr     directory_space
 .exact_ancestor:
         moveq   #0,d4
         bra.s   .close
@@ -122,6 +126,8 @@ directory_scan:
         bne.s   .discard
         tst.b   DIRECTORY_MODE(a6)
         bne.s   .done                          ; no size probes during transfers
+        move.l  d5,SECTORS_FREE(a6)
+        move.l  d6,SECTORS_TOTAL(a6)
         bsr     directory_complete_sizes
         moveq   #0,d0
         bra.s   .done
@@ -132,6 +138,97 @@ directory_scan:
         move.l  (sp)+,d0
 .done:
         movem.l (sp)+,d4-d7/a2-a5
+        rts
+
+;------------------------------------------------------------------------------
+; directory_space
+; Input: A5 open directory at EOF, A6 state. Output: D5.L free and D6.L
+; total 512-byte sectors, both zero if unavailable. Modifies D0-D3, A0-A1,
+; DIR_BUFFER and CCR. The caller retains the channel and commits the counts
+; only after close. A failed optional query must not fail the listing.
+;------------------------------------------------------------------------------
+directory_space:
+        lea     DIR_BUFFER(a6),a1
+        clr.w   IOI_ALLC(a1)                   ; reject a no-op driver response
+        clr.l   IOI_TOTL(a1)
+        clr.l   IOI_FREE(a1)
+        movea.l a5,a0
+        moveq   #0,d1
+        moveq   #IO_TIMEOUT,d3
+        moveq   #IOF_XINF,d0
+        trap    #3
+        tst.l   d0
+        bne.s   .legacy
+        lea     DIR_BUFFER(a6),a1
+        move.w  IOI_ALLC(a1),d2
+        beq.s   .legacy
+        move.w  d2,d0
+        andi.w  #SECTOR_BYTES-1,d0
+        bne.s   .unknown                       ; no whole-sector conversion
+        lsr.w   #8,d2
+        lsr.w   #1,d2
+        move.l  IOI_TOTL(a1),d6
+        move.l  IOI_FREE(a1),d5
+        cmp.l   d6,d5
+        bhi.s   .unknown
+        move.l  d6,d0
+        bsr.s   directory_sectors
+        move.l  d0,d6
+        beq.s   .unknown
+        move.l  d5,d0                          ; free cannot exceed the checked total
+        bsr.s   directory_sectors
+        move.l  d0,d5
+        rts
+.legacy:
+        movea.l a5,a0
+        lea     DIR_BUFFER(a6),a1
+        moveq   #0,d1
+        moveq   #IO_TIMEOUT,d3
+        moveq   #IOF_MINF,d0
+        trap    #3
+        tst.l   d0
+        bne.s   .unknown
+        moveq   #0,d6
+        move.w  d1,d6
+        beq.s   .unknown
+        clr.w   d1
+        swap    d1
+        move.l  d1,d5
+        cmp.l   d6,d5
+        bhi.s   .unknown
+        ; Older SNL servers cap the legacy counts for signed BASIC DIR.
+        cmpi.w  #32767,d6
+        bne.s   .done
+        move.l  DIR_BUFFER(a6),d0
+        lsr.l   #8,d0
+        cmpi.l  #'SNL',d0
+        bne.s   .done
+.unknown:
+        moveq   #0,d5
+        moveq   #0,d6
+.done:
+        rts
+
+;------------------------------------------------------------------------------
+; directory_sectors
+; Input: D0.L unsigned allocation count, D2.W sectors per unit.
+; Output: D0.L sectors or zero on overflow. Modifies D1 and CCR.
+; Multiply the two halves separately on the 68000. Check both the high
+; partial product and the carry from adding the low partial product.
+;------------------------------------------------------------------------------
+directory_sectors:
+        move.l  d0,d1
+        swap    d0
+        mulu    d2,d0
+        swap    d0
+        tst.w   d0
+        bne.s   .overflow
+        mulu    d2,d1
+        add.l   d1,d0
+        bcc.s   .done
+.overflow:
+        moveq   #0,d0
+.done:
         rts
 
 ;------------------------------------------------------------------------------

@@ -34,6 +34,7 @@ MIN_SIDE_W      equ     80
 ; Minimum width for a timestamp with the compact sidebar and Size column.
 TIMESTAMP_MIN_W equ     TIMESTAMP_COL_W+MIN_NAME_PIXELS+MIN_SIDE_W+COMPACT_SIZE_W+SCROLL_PIXELS
 DIVIDER_WIDTH   equ     2                       ; pixels, aligned for Mode 4
+STATUS_MARGIN   equ     6                       ; left inset and resize grip, in cells
 BORDER_PIXELS   equ     1                       ; green browser perimeter
 FRAME_WIDTH     equ     2                       ; keep vertical edges visible in Mode 8
 FRAME_TICKS     equ     1                       ; also check release while the pointer is still
@@ -2087,12 +2088,78 @@ window_redraw_devices:
         bsr     window_ink
         moveq   #DRAG_DEVICES,d3
         bsr     window_draw_side_scroll
-        bsr.s   window_paint_status
+        bsr     window_paint_status
         move.l  DRAW_ERROR(a6),d0
         bne.s   .done
         clr.b   DRAW_PENDING(a6)
 .done:
         movem.l (sp)+,d4-d7/a2-a3
+        rts
+
+;------------------------------------------------------------------------------
+; window_listing_counts
+; Input: A1 at TEXT_BUFFER, A6 state. Output: A1 after the idle footer.
+; Modifies D0-D3, D6-D7, A0-A1, TEXT_BUFFER and CCR. Keep both sector
+; counts intact even at the minimum width of 48 usable characters.
+;------------------------------------------------------------------------------
+window_listing_counts:
+        moveq   #0,d0
+        move.w  CURRENT_LIST+LIST_DIRS+VEC_COUNT(a6),d0
+        move.w  d0,d6
+        bsr     format_uint
+        lea     dir_count_text(pc),a0
+        cmpi.w  #1,d6
+        bne.s   .write_folder_count
+        lea     dir_count_single(pc),a0
+.write_folder_count:
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        moveq   #0,d0
+        move.w  CURRENT_LIST+LIST_FILES+VEC_COUNT(a6),d0
+        move.w  d0,d6
+        bsr     format_uint
+        lea     file_count_text(pc),a0
+        cmpi.w  #1,d6
+        bne.s   .write_file_count
+        lea     file_count_single(pc),a0
+.write_file_count:
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        tst.l   SECTORS_TOTAL(a6)
+        beq.s   .done
+        move.l  a1,d7                          ; keep the suffix for narrow windows
+        move.b  #',',(a1)+
+        move.b  #' ',(a1)+
+        move.l  SECTORS_FREE(a6),d0
+        bsr     format_uint
+        move.b  #'/',(a1)+
+        move.l  SECTORS_TOTAL(a6),d0
+        bsr     format_uint
+        lea     sector_text(pc),a0
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        lea     TEXT_BUFFER(a6),a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        addq.w  #STATUS_MARGIN,d0
+        cmp.w   WIN_COLS(a6),d0
+        bls.s   .done
+        move.l  a1,d6
+        sub.l   d7,d6
+        movea.l a0,a1
+        moveq   #0,d0
+        move.w  CURRENT_LIST+LIST_DIRS+VEC_COUNT(a6),d0
+        bsr     format_uint
+        move.b  #'D',(a1)+
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  CURRENT_LIST+LIST_FILES+VEC_COUNT(a6),d0
+        bsr     format_uint
+        move.b  #'F',(a1)+
+        movea.l d7,a0
+        move.w  d6,d0
+        bra     bytes_copy
+.done:
         rts
 
 ;------------------------------------------------------------------------------
@@ -2177,28 +2244,7 @@ window_draw_status:
         lea     SELECT_NAME(a6),a1
         bra     .write_counted
 .counts:
-        moveq   #0,d0
-        move.w  CURRENT_LIST+LIST_DIRS+VEC_COUNT(a6),d0
-        move.w  d0,d6
-        bsr     format_uint
-        lea     dir_count_text(pc),a0
-        cmpi.w  #1,d6
-        bne.s   .write_folder_count
-        lea     dir_count_single(pc),a0
-.write_folder_count:
-        move.w  (a0)+,d0
-        bsr     bytes_copy
-        moveq   #0,d0
-        move.w  CURRENT_LIST+LIST_FILES+VEC_COUNT(a6),d0
-        move.w  d0,d6
-        bsr     format_uint
-        lea     file_count_text(pc),a0
-        cmpi.w  #1,d6
-        bne.s   .write_file_count
-        lea     file_count_single(pc),a0
-.write_file_count:
-        move.w  (a0)+,d0
-        bsr     bytes_copy
+        bsr     window_listing_counts
         bra.s   .write_buffer
 .checking:
         lea     checking_text(pc),a0
@@ -2249,7 +2295,7 @@ window_draw_status:
         suba.l  a0,a1
         move.w  a1,d3
         move.w  WIN_COLS(a6),d0
-        subq.w  #6,d0
+        subq.w  #STATUS_MARGIN,d0
         cmp.w   d0,d3
         bls.s   .status_width
         move.w  d0,d3
@@ -2498,19 +2544,23 @@ dir_text:
         dc.b    '>'
         even
 dir_count_text:
-        dc.w    9
-        dc.b    ' folders '
+        dc.w    10
+        dc.b    ' folders, '
         even
 file_count_text:
         dc.w    6
         dc.b    ' files'
 dir_count_single:
-        dc.w    8
-        dc.b    ' folder '
+        dc.w    9
+        dc.b    ' folder, '
+        even
 file_count_single:
         dc.w    5
         dc.b    ' file'
         even
+sector_text:
+        dc.w    8
+        dc.b    ' sectors'
 initial_text:
         dc.w    .end-initial_text-2
         dc.b    'Click a device to browse.'
