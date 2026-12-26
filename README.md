@@ -382,7 +382,10 @@ reopen **[Apps]** to review the current settings.
   Move the pointer, then tap **Fire** again to finish. **Escape** cancels.
   You can also use **Space** if it normally selects files on your system.
   If the window fills the screen, shrink it first to make room to move.
-- Drag the vertical divider to adjust the sidebar width.
+- Drag the vertical divider to adjust the sidebar width. A vertical line
+  shows where the divider will land. Release the mouse button to apply the
+  width or press **Escape** to cancel. With `-j`, tap **Fire** once to grab
+  the divider and again to set its position.
 
 Before switching to a smaller screen mode, move and resize the entire window
 to fit within the new screen. SMSQ/E can close the job during the mode switch

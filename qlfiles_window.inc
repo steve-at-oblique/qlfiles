@@ -163,11 +163,9 @@ window_layout:
 
         move.w  #DEFAULT_SIDE_W,SIDE_WIDTH(a6)
         move.w  #TIMESTAMP_COL_W,d2
-        move.w  #DEFAULT_SIZE_W,d3
         cmpi.w  #COMPACT_LIMIT,RECT_W(a1)
         bhs.s   .date_width
         move.w  #COMPACT_SIDE_W,SIDE_WIDTH(a6)
-        move.w  #COMPACT_SIZE_W,d3
 .date_width:
         ; Keep space for the sidebar and clipped folder names at minimum width.
         cmpi.w  #TIMESTAMP_MIN_W,RECT_W(a1)
@@ -182,28 +180,11 @@ window_layout:
         addq.w  #5,d0
         divu    #CHAR_W,d0
         move.w  d0,DATE_COL(a6)
-        moveq   #0,d0
-        move.w  DATE_X(a6),d0
-        ; Keep the sidebar usable without moving it as directory sizes change.
-        sub.w   d3,d0
-        subi.w  #MIN_NAME_PIXELS,d0
-        cmpi.w  #MIN_SIDE_W,d0
-        bhs.s   .side_preference
-        moveq   #MIN_SIDE_W,d0
-.side_preference:
         move.w  PREF_SIDE(a6),d1
         bne.s   .clamp_side
         move.w  SIDE_WIDTH(a6),d1
 .clamp_side:
-        cmpi.w  #MIN_SIDE_W,d1
-        bhs.s   .side_max
-        moveq   #MIN_SIDE_W,d1
-.side_max:
-        cmp.w   d0,d1
-        bls.s   .store_side
-        move.w  d0,d1
-.store_side:
-        andi.w  #$fffe,d1
+        bsr.s   window_side_width
         move.w  d1,SIDE_WIDTH(a6)
         moveq   #0,d0
         move.w  d1,d0
@@ -216,6 +197,36 @@ window_layout:
         rts
 .too_small:
         moveq   #ERR_ORNG,d0
+        rts
+
+;------------------------------------------------------------------------------
+; window_side_width
+; Input: D1.W requested width, A6 state with window width and DATE_X set.
+; Output: D1.W even sidebar width for both preview and layout. Modifies
+; D0 and CCR. Reserve a fixed Size column regardless of directory contents.
+;------------------------------------------------------------------------------
+window_side_width:
+        move.w  DATE_X(a6),d0
+        cmpi.w  #COMPACT_LIMIT,WIN_RECT+RECT_W(a6)
+        blo.s   .compact
+        subi.w  #DEFAULT_SIZE_W+MIN_NAME_PIXELS,d0
+        bra.s   .limits
+.compact:
+        subi.w  #COMPACT_SIZE_W+MIN_NAME_PIXELS,d0
+.limits:
+        cmpi.w  #MIN_SIDE_W,d0
+        bhs.s   .minimum
+        moveq   #MIN_SIDE_W,d0
+.minimum:
+        cmpi.w  #MIN_SIDE_W,d1
+        bhs.s   .maximum
+        moveq   #MIN_SIDE_W,d1
+.maximum:
+        cmp.w   d0,d1
+        bls.s   .align
+        move.w  d0,d1
+.align:
+        andi.w  #$fffe,d1
         rts
 
 ;------------------------------------------------------------------------------
@@ -436,41 +447,6 @@ window_define:
         rts
 
 ;------------------------------------------------------------------------------
-; window_divider_start
-; Input: A6 state. Output: arm the divider drag if a button is held.
-; Modifies CCR.
-;------------------------------------------------------------------------------
-window_divider_start:
-        tst.b   POINTER+PP_PRESSED(a6)
-        beq.s   .done
-        move.b  #DRAG_DIVIDER,SCROLL_DRAG(a6)
-        move.w  POINTER_POS(a6),DIVIDER_START(a6)
-.done:
-        rts
-
-;------------------------------------------------------------------------------
-; window_divider_drag
-; Input: A6 state with the latest pointer record. Output: on release, apply
-; the proposed sidebar width. Modifies D0-D3, A0-A1 and CCR.
-;------------------------------------------------------------------------------
-window_divider_drag:
-        tst.b   POINTER+PP_PRESSED(a6)
-        bne.s   .done
-        clr.b   SCROLL_DRAG(a6)
-        move.w  POINTER_POS(a6),d1
-        sub.w   DIVIDER_START(a6),d1
-        beq.s   .done
-        add.w   SIDE_WIDTH(a6),d1
-        bgt.s   .apply
-        moveq   #1,d1
-.apply:
-        lea     WIN_RECT(a6),a1
-        moveq   #DRAG_DIVIDER,d0
-        bra.s   window_geometry_apply
-.done:
-        rts
-
-;------------------------------------------------------------------------------
 ; window_geometry_apply
 ; Input: D0.W drag kind (zero to fit a changed display without saving),
 ; D1.W requested sidebar width, A1 proposed window rectangle, A6 state.
@@ -565,11 +541,11 @@ window_fit_display:
 
 ;------------------------------------------------------------------------------
 ; window_frame_drag
-; Input: D0.W DRAG_MOVE or DRAG_SIZE, A6 state after a Hit. Output: D0.L
+; Input: D0.W DRAG_MOVE, DRAG_SIZE or DRAG_DIVIDER, A6 state after a Hit. Output: D0.L
 ; zero to continue or a restore error. Modifies D0-D3, A0-A1 and CCR.
-; Temporarily gives the primary console a screen-sized drawing area. PE owns
-; the save areas for any covered windows. Only the four XOR edges change
-; during a gesture. Apply on mouse release or a second joystick Hit.
+; Move and size use a screen-sized console with PE-owned save areas.
+; The divider uses one window-relative XOR strip in the existing console.
+; Apply on mouse release or a second joystick Hit.
 ; Escape restores the original window without saving the proposed layout.
 ;------------------------------------------------------------------------------
 window_frame_drag:
@@ -580,7 +556,7 @@ window_frame_drag:
         move.w  d0,d4
         move.l  POINTER_POS(a6),d5             ; pointer at grab
         move.l  d5,d6                          ; most recent pointer position
-        moveq   #0,d7                          ; bit 0: full screen, bit 1: frame drawn
+        moveq   #0,d7                          ; bit 0: XOR mode, bit 1: guide drawn
         moveq   #0,d1
         moveq   #0,d2                          ; get the documented PE linkage, read-only
         moveq   #IOP_SLNK,d0
@@ -600,8 +576,9 @@ window_frame_drag:
         bsr     window_fit_display
         tst.l   d0
         bne     .error
-        move.l  WIN_RECT(a6),(a4)
-        move.l  WIN_RECT+RECT_X(a6),RECT_X(a4)
+        move.l  d5,d1
+        movea.l a4,a1
+        bsr     window_frame_target
         btst    #2,d7
         bne     .expand                        ; show the grab before the first move
 .read:
@@ -639,9 +616,16 @@ window_frame_drag:
         ; OUTL can suppress the reported Hit until release. The raw mouse
         ; state also works outside the old window, where RPTR omits buttons.
         tst.b   PE_BUTTON(a3)
-        beq.s   .release
+        beq     .release
         btst    #0,d7
         bne.s   .compare
+        cmpi.w  #DRAG_DIVIDER,d4
+        bne.s   .window
+        move.w  RECT_X(a4),d0
+        cmp.w   SIDE_WIDTH(a6),d0
+        beq     .read
+        bra.s   .invert
+.window:
         move.l  (a4),d0
         cmp.l   WIN_RECT(a6),d0
         bne.s   .expand
@@ -649,6 +633,8 @@ window_frame_drag:
         cmp.l   WIN_RECT+RECT_X(a6),d0
         beq     .read
 .expand:
+        cmpi.w  #DRAG_DIVIDER,d4
+        beq.s   .invert
         lea     WIN_LIMITS(a6),a1
         moveq   #0,d1
         moveq   #0,d2
@@ -656,6 +642,7 @@ window_frame_drag:
         bsr     window_setup_io
         tst.l   d0
         bne.s   .error
+.invert:
         bset    #0,d7
         moveq   #-1,d1                         ; invert the background pixels
         bsr     window_frame_mode
@@ -717,6 +704,14 @@ window_frame_drag:
 .apply:
         tst.l   d5
         ble.s   .restore
+        cmpi.w  #DRAG_DIVIDER,d4
+        bne.s   .window_change
+        move.w  RECT_X(a4),d1
+        cmp.w   SIDE_WIDTH(a6),d1
+        beq.s   .done
+        lea     WIN_RECT(a6),a1
+        bra.s   .commit
+.window_change:
         move.l  (a4),d0
         cmp.l   WIN_RECT(a6),d0
         bne.s   .changed
@@ -724,9 +719,10 @@ window_frame_drag:
         cmp.l   WIN_RECT+RECT_X(a6),d0
         beq.s   .restore
 .changed:
-        move.w  d4,d0
         move.w  SIDE_WIDTH(a6),d1
         movea.l a4,a1
+.commit:
+        move.w  d4,d0
         bsr     window_geometry_apply
         bra.s   .done
 .restore:
@@ -736,6 +732,8 @@ window_frame_drag:
         move.b  #STATUS_SCAN_ERR,STATUS_KIND(a6)
         st      DRAW_PENDING(a6)
 .restore_window:
+        cmpi.w  #DRAG_DIVIDER,d4
+        beq.s   .done
         btst    #0,d7
         beq.s   .done
         st      DRAW_PENDING(a6)
@@ -764,6 +762,15 @@ window_frame_target:
         swap    d1
         swap    d2
         sub.w   d2,d1                          ; x delta
+        cmpi.w  #DRAG_DIVIDER,d4
+        bne.s   .window
+        add.w   SIDE_WIDTH(a6),d1
+        bgt.s   .positive
+        moveq   #0,d1                          ; clamp signed drag before unsigned layout
+.positive:
+        bsr     window_side_width
+        bra     window_divider_rect
+.window:
         lea     WIN_LIMITS(a6),a0
         cmpi.w  #DRAG_SIZE,d4
         beq.s   .size
@@ -808,11 +815,13 @@ window_frame_target:
 
 ;------------------------------------------------------------------------------
 ; window_frame_toggle
-; Input: A1 frame in screen coordinates, A6 state with fullscreen XOR I/O.
-; Output: D0.L status. Modifies D0-D3, A0-A1 and CCR. Draws or erases the
-; four edges. The side edges exclude corners so each pixel is inverted once.
+; Input: D4.W drag kind, A1 screen frame or window-relative divider,
+; A6 state with XOR enabled. Output: D0.L status. Modifies D0-D3, A0-A1
+; and CCR. Exclude corners from vertical edges to invert each pixel once.
 ;------------------------------------------------------------------------------
 window_frame_toggle:
+        cmpi.w  #DRAG_DIVIDER,d4
+        beq     .block
         movem.l d4-d5/a2,-(sp)
         lea     -4*RECT_SIZE(sp),sp
         movea.l sp,a2
@@ -872,6 +881,7 @@ window_frame_toggle:
 ; A2 holds one edge rectangle. D0 returns the block trap status.
 .edge:
         movea.l a2,a1
+.block:
         moveq   #INK_WHITE,d1
         moveq   #IOW_BLOK,d0
         bra     window_setup_io
@@ -1080,8 +1090,8 @@ window_event:
         bhs.s   .choose_pane
         cmpi.w  #HEADER_ROW,d5
         blo     .continue
-        bsr     window_divider_start
-        bra     .continue
+        moveq   #DRAG_DIVIDER,d0
+        bra.s   .start_frame
 .choose_pane:
         move.w  POINTER+PP_X(a6),d0
         cmp.w   SIDE_WIDTH(a6),d0
@@ -1240,8 +1250,6 @@ window_event:
         move.w  (sp)+,d1
         bra.s   .apply_scroll
 .drag:
-        cmpi.b  #DRAG_DIVIDER,SCROLL_DRAG(a6)
-        beq.s   .divider_drag
         move.l  POINTER+PP_CHID(a6),d0
         cmp.l   WIN_CHANNEL(a6),d0
         bne.s   .drag_stop
@@ -1266,9 +1274,6 @@ window_event:
         bra     .continue
 .scroll_favorites:
         bsr     sidebar_scroll_favorites
-        bra     .continue
-.divider_drag:
-        bsr     window_divider_drag
         bra     .continue
 .drag_stop:
         clr.b   SCROLL_DRAG(a6)
@@ -2269,7 +2274,7 @@ window_draw_status:
 ;------------------------------------------------------------------------------
 window_ink:
         moveq   #IOW_SINK,d0
-        bra.s   window_io
+        bra     window_io
 
 ;------------------------------------------------------------------------------
 ; window_text / window_write
@@ -2343,14 +2348,25 @@ window_region:
 ;------------------------------------------------------------------------------
 window_divider:
         lea     TEXT_BUFFER(a6),a1
+        move.w  SIDE_WIDTH(a6),d1
+        bsr.s   window_divider_rect
+        moveq   #INK_GREEN,d1
+        moveq   #IOW_BLOK,d0
+        bra.s   window_io
+
+;------------------------------------------------------------------------------
+; window_divider_rect
+; Input: D1.W sidebar width, A1 rectangle storage, A6 state. Output: fill
+; the window-relative strip between header and footer. Modifies D0 and CCR.
+;------------------------------------------------------------------------------
+window_divider_rect:
         move.w  #DIVIDER_WIDTH,RECT_W(a1)
         move.w  WIN_RECT+RECT_H(a6),d0
         subi.w  #(HEADER_ROW+FOOTER_ROWS)*CHAR_H,d0
         move.w  d0,RECT_H(a1)
-        move.w  SIDE_WIDTH(a6),RECT_X(a1)
+        move.w  d1,RECT_X(a1)
         move.w  #HEADER_ROW*CHAR_H,RECT_Y(a1)
-        moveq   #INK_GREEN,d1
-        moveq   #IOW_BLOK,d0
+        rts
 
 ;------------------------------------------------------------------------------
 ; window_io

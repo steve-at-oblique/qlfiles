@@ -264,7 +264,7 @@ DATE_X          equ     SIZE_COL+2              ; word Modified column X in pixe
 DATE_COL        equ     DATE_X+2                ; word Modified column start
 POINTER         equ     DATE_COL+2              ; PP_SIZE
 POINTER_POS     equ     POINTER+PP_SIZE         ; long absolute PE position
-SCROLL_DRAG     equ     POINTER_POS+4           ; byte active scrollbar or divider drag
+SCROLL_DRAG     equ     POINTER_POS+4           ; byte active scrollbar drag
 DRAG_GRIP       equ     SCROLL_DRAG+1           ; byte rows from top of thumb
 DEVICES         equ     DRAG_GRIP+1             ; VEC_SIZE
 NEXT_DEVICES    equ     DEVICES+VEC_SIZE        ; VEC_SIZE, staging until refresh succeeds
@@ -346,8 +346,7 @@ HIDDEN_DEVICES  equ     FAVORITES+FAVORITE_MAX*FAVORITE_SIZE
 PREF_RECT       equ     HIDDEN_DEVICES+HIDDEN_MAX*HIDDEN_SIZE ; requested dimensions / origin
 PREF_SIDE       equ     PREF_RECT+RECT_SIZE      ; word requested sidebar width
 PREF_ORIGIN     equ     PREF_SIDE+2              ; byte mask: bit 0 X, bit 1 Y
-DIVIDER_START   equ     PREF_ORIGIN+2            ; word absolute pointer X at grab
-CONFIG_DIRECTORY equ    DIVIDER_START+2          ; PATH_SIZE, shared directory
+CONFIG_DIRECTORY equ    PREF_ORIGIN+2            ; PATH_SIZE, shared directory
 CONFIG_PATH     equ     CONFIG_DIRECTORY+PATH_SIZE ; PATH_SIZE, file being opened
 CONFIG_RENAME   equ     CONFIG_PATH+PATH_SIZE     ; PATH_SIZE, rename destination
 CONFIG_TARGET   equ     CONFIG_RENAME+PATH_SIZE   ; PATH_SIZE, preference edit key
