@@ -551,7 +551,8 @@ config_verify_directory:
 ; the new settings directory. Restores navigation staging on every path.
 ;------------------------------------------------------------------------------
 config_check_parent:
-        move.w  ROOT_LENGTH(a6),-(sp)
+        ; Only NEXT_ROOT changes. A byte push on A7 keeps the stack even.
+        move.b  NEXT_ROOT(a6),-(sp)
         lea     -PATH_SIZE(sp),sp
         lea     NEXT_PATH(a6),a0
         movea.l sp,a1
@@ -579,7 +580,7 @@ config_check_parent:
         moveq   #PATH_SIZE,d0
         bsr     bytes_copy
         lea     PATH_SIZE(sp),sp
-        move.w  (sp)+,ROOT_LENGTH(a6)
+        move.b  (sp)+,NEXT_ROOT(a6)
         move.l  d3,d0
         rts
 

@@ -391,7 +391,8 @@ leaves 512 × 384 pixels. You can also select the mode before launching QL Files
 
 ## Settings and upgrades
 
-QL Files creates a `qf_` folder beside the executable. For example, running
+On first launch, QL Files creates the `qf_` settings folder if it is missing.
+The installation directory must be writable for this to work. For example, running
 `EX win1_apps_qlfiles` on SMSQ/E or `EX win1_apps_qlfiles;"-h win1_apps_"`
 on QDOS saves settings in `win1_apps_qf_cfg` and the clipboard
 in `win1_apps_qf_clp`. Reserve this folder for QL Files. The installation
