@@ -130,11 +130,22 @@ and status bar. Double-click the same row to open a folder.
 
 Select one item to see its full name in the status bar. Otherwise the
 bar shows folder and file counts. When the drive reports its capacity,
-you also see **free/total** space in 512-byte sectors, as in `DIR`.
+you also see **free/total** space. The default is 512-byte sectors, as in `DIR`.
 
 ```text
 0 folders, 26 files, 14252/20400 sectors
 ```
+
+**Left-click the status bar** while the space figures are visible to cycle
+through **Sectors → KB → MB → GB → Auto → Sectors**. The resize grip at
+the right still resizes the window. Each click saves your choice in the
+shared settings. Press **F5** in other open windows to load the change.
+
+QL Files uses 1,024 bytes per KB, 1,024 KB per MB and 1,024 MB per GB.
+**Auto** chooses KB, MB or GB using the drive's total capacity and marks
+the result with **(Auto)**. Both figures use the same unit and round to
+at most two decimal places. Switch to sectors for exact counts if a small
+amount rounds to zero.
 
 The counts refer to this folder. The space figures cover the entire drive
 and update when you open or refresh a folder. Press **F5** to pick up changes
@@ -406,6 +417,12 @@ if the window extends outside those bounds. On QIMSI Gold, `DISP_MODE 6`
 leaves 512 × 384 pixels. You can also select the mode before launching QL Files.
 
 ## Settings and upgrades
+
+QL Files 2.10.0 reads older settings with sectors as the default. When it
+saves settings, it writes `spaceUnit` even for sectors. **Before returning
+to 2.9.0**, close QL Files, back up `qf_cfg` and remove the entire
+`"spaceUnit"` line including its trailing comma. Otherwise 2.9.0 reports
+**Check JSON. Saving paused.** and uses defaults.
 
 On first launch, QL Files creates the `qf_` settings folder if it is missing.
 The installation directory must be writable for this to work. For example, running

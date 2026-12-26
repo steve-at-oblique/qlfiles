@@ -223,6 +223,122 @@ error_transfer_path_limit:
         even
 
 ;------------------------------------------------------------------------------
+; space_unit_name
+; Input: D0.W SPACE_* index. Output: A0 counted unit name shared by the
+; status bar and JSON codec. Modifies D0 and CCR.
+;------------------------------------------------------------------------------
+space_unit_name:
+        lea     .names(pc),a0
+        add.w   d0,d0
+        adda.w  (a0,d0.w),a0
+        rts
+.names: dc.w    .sectors-.names,.kb-.names,.mb-.names,.gb-.names,.auto-.names
+.sectors:
+        dc.w    7
+        dc.b    'sectors'
+        even
+.kb:    dc.w    2
+        dc.b    'KB'
+.mb:    dc.w    2
+        dc.b    'MB'
+.gb:    dc.w    2
+        dc.b    'GB'
+.auto:  dc.w    4
+        dc.b    'auto'
+
+;------------------------------------------------------------------------------
+; format_space
+; Input: A6 state with valid cached sector counts, A1 output buffer.
+; Output: A1 after free/total and common unit. Modifies D0-D3, D6, A0-A1
+; and CCR. Auto uses the largest binary unit that fits the total, down to KB.
+;------------------------------------------------------------------------------
+format_space:
+        moveq   #0,d6
+        move.b  SPACE_UNIT(a6),d6
+        cmpi.b  #SPACE_AUTO,d6
+        bne.s   .unit
+        move.l  SECTORS_TOTAL(a6),d0
+        moveq   #SPACE_GB,d6
+        cmpi.l  #1<<21,d0
+        bhs.s   .unit
+        moveq   #SPACE_MB,d6
+        cmpi.l  #1<<11,d0
+        bhs.s   .unit
+        moveq   #SPACE_KB,d6
+.unit:
+        move.w  d6,-(sp)
+        lea     .shifts(pc),a0
+        move.b  (a0,d6.w),d6
+        move.l  SECTORS_FREE(a6),d0
+        bsr.s   format_space_value
+        move.b  #'/',(a1)+
+        move.l  SECTORS_TOTAL(a6),d0
+        bsr.s   format_space_value
+        move.b  #' ',(a1)+
+        move.w  (sp)+,d0
+        bsr.s   space_unit_name
+        move.w  (a0)+,d0
+        bsr     bytes_copy
+        cmpi.b  #SPACE_AUTO,SPACE_UNIT(a6)
+        bne.s   .done
+        lea     .automatic(pc),a0
+        moveq   #.end-.automatic,d0
+        bra     bytes_copy
+.done:
+        rts
+.shifts:
+        dc.b    0,1,11,21                      ; sectors per unit are powers of two
+.automatic:
+        dc.b    ' (Auto)'
+.end:
+        even
+
+;------------------------------------------------------------------------------
+; format_space_value
+; Input: D0.L unsigned sectors, D6.W binary shift, A1 output buffer.
+; Output: A1 after the rounded value. Modifies D0-D3, A0-A1 and CCR.
+; Split off whole units first. Only the remainder is multiplied by 100,
+; so even the largest GB fraction fits in 32 bits on the 68000.
+;------------------------------------------------------------------------------
+format_space_value:
+        tst.w   d6
+        beq     format_uint
+        move.l  d0,d1
+        lsr.l   d6,d0
+        move.l  d0,d2
+        lsl.l   d6,d2
+        sub.l   d2,d1
+        beq     format_uint
+        move.l  d1,d2
+        lsl.l   #2,d1
+        add.l   d2,d1                          ; 5 times remainder
+        move.l  d1,d2
+        lsl.l   #2,d1
+        add.l   d2,d1                          ; 25 times remainder
+        lsl.l   #2,d1
+        moveq   #1,d2
+        lsl.l   d6,d2
+        lsr.l   #1,d2
+        add.l   d2,d1                          ; half a unit for nearest hundredth
+        lsr.l   d6,d1
+        beq     format_uint
+        cmpi.w  #100,d1
+        blo.s   .fraction
+        addq.l  #1,d0
+        bra     format_uint
+.fraction:
+        move.l  d1,-(sp)
+        bsr     format_uint
+        move.l  (sp)+,d0
+        move.b  #'.',(a1)+
+        bsr     format_two_digits
+        cmpi.b  #'0',-1(a1)
+        bne.s   .done
+        subq.l  #1,a1
+.done:
+        rts
+
+;------------------------------------------------------------------------------
 ; format_size
 ; Input: D0.L unsigned byte count, A1 buffer of at least 13 bytes.
 ; Output: A1 after the comma-separated number. Modifies D0-D3, A0-A1

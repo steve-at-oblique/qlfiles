@@ -1077,12 +1077,33 @@ window_event:
         move.w  WIN_COLS(a6),d0
         subq.w  #4,d0
         cmp.w   d0,d4
-        blo     .continue
+        blo     .space_unit
         moveq   #DRAG_SIZE,d0
 .start_frame:
         bsr     window_frame_drag
         tst.l   d0
         bne     .done
+        bra     .continue
+.space_unit:
+        ; Only change a visible readout. A filename or warning takes priority.
+        tst.l   SECTORS_TOTAL(a6)
+        beq     .continue
+        tst.b   STATUS_KIND(a6)
+        bne     .continue
+        tst.l   SCAN_DRIVERS+VEC_DATA(a6)
+        bne     .continue
+        cmpi.l  #1,SELECT_COUNT(a6)
+        beq     .continue
+        ; Stage the choice shown by this window before the locked re-read.
+        move.b  SPACE_UNIT(a6),d0
+        addq.b  #1,d0
+        cmpi.b  #SPACE_AUTO,d0
+        bls.s   .save_unit
+        moveq   #SPACE_SECTORS,d0
+.save_unit:
+        move.b  d0,CONFIG_TARGET(a6)
+        moveq   #CONFIG_SPACE,d0
+        bsr     config_update
         bra     .continue
 .divider_hit:
         move.w  POINTER+PP_X(a6),d0
@@ -2130,14 +2151,7 @@ window_listing_counts:
         move.l  a1,d7                          ; keep the suffix for narrow windows
         move.b  #',',(a1)+
         move.b  #' ',(a1)+
-        move.l  SECTORS_FREE(a6),d0
-        bsr     format_uint
-        move.b  #'/',(a1)+
-        move.l  SECTORS_TOTAL(a6),d0
-        bsr     format_uint
-        lea     sector_text(pc),a0
-        move.w  (a0)+,d0
-        bsr     bytes_copy
+        bsr     format_space
         lea     TEXT_BUFFER(a6),a0
         move.l  a1,d0
         sub.l   a0,d0
@@ -2558,9 +2572,6 @@ file_count_single:
         dc.w    5
         dc.b    ' file'
         even
-sector_text:
-        dc.w    8
-        dc.b    ' sectors'
 initial_text:
         dc.w    .end-initial_text-2
         dc.b    'Click a device to browse.'

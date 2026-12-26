@@ -11,11 +11,12 @@
 ;==============================================================================
 
 SMS_SSJB        equ     $08                     ; suspend the current job
-; Original settings fit 19,200 bytes. Each rule needs at most 247 bytes
+; Allow 19,200 bytes for original settings and 26 for spaceUnit.
+; Each rule needs at most 247 bytes
 ; (37 key, two 42-byte paths, two 63-byte templates) escaped up to sixfold,
 ; plus 128 bytes for the default action, keys and punctuation.
 ; Allow six bytes per path and argument byte plus keys and punctuation.
-CONFIG_CAP      equ     19200+RULE_MAX*1610+PARAM_SLOTS*((PATH_MAX+PARAM_MAX)*6+64)
+CONFIG_CAP      equ     19200+26+RULE_MAX*1610+PARAM_SLOTS*((PATH_MAX+PARAM_MAX)*6+64)
 CONFIG_CHUNK    equ     16384                   ; positive word for I/O and ADDA.W
 HOME_RET_STR    equ     $a100                   ; HOME Thing caller-sized string result
 CONFIG_TRIES    equ     25                      ; one tick per busy retry
@@ -32,6 +33,7 @@ CONFIG_DEVICE_SHOW equ  16
 CONFIG_RULE_SAVE equ    17
 CONFIG_RULE_DELETE equ  18
 CONFIG_PARAMS   equ     19
+CONFIG_SPACE    equ     20
 
 ;------------------------------------------------------------------------------
 ; exec_command
@@ -477,6 +479,11 @@ config_status:
 ;------------------------------------------------------------------------------
 config_apply:
         move.b  CONFIG_UPDATE(a6),d0
+        cmpi.b  #CONFIG_SPACE,d0
+        bne.s   .parameters
+        move.b  CONFIG_TARGET(a6),SPACE_UNIT(a6)
+        bra.s   .done
+.parameters:
         cmpi.b  #CONFIG_PARAMS,d0
         beq     parameters_apply
         cmpi.b  #CONFIG_RULE_SAVE,d0
@@ -749,6 +756,7 @@ config_defaults:
         clr.l   PREF_RECT+RECT_X(a6)
         clr.w   PREF_SIDE(a6)
         clr.b   PREF_ORIGIN(a6)
+        clr.b   SPACE_UNIT(a6)                 ; older files default to sectors
         rts
 
 ;------------------------------------------------------------------------------

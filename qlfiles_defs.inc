@@ -154,6 +154,14 @@ IOI_TOTL        equ     $20                     ; long allocation units on mediu
 IOI_FREE        equ     $24                     ; long available allocation units
 SECTOR_BYTES    equ     512
 
+; Status bar cycle order. The stored preference is independent of the
+; effective unit chosen for a particular drive in automatic mode.
+SPACE_SECTORS   equ     0
+SPACE_KB        equ     1
+SPACE_MB        equ     2
+SPACE_GB        equ     3
+SPACE_AUTO      equ     4
+
 ; The first four values also index the association default choices.
 FILE_AUTO       equ     0
 FILE_VIEW       equ     1
@@ -356,7 +364,8 @@ HIDDEN_DEVICES  equ     FAVORITES+FAVORITE_MAX*FAVORITE_SIZE
 PREF_RECT       equ     HIDDEN_DEVICES+HIDDEN_MAX*HIDDEN_SIZE ; requested dimensions / origin
 PREF_SIDE       equ     PREF_RECT+RECT_SIZE      ; word requested sidebar width
 PREF_ORIGIN     equ     PREF_SIDE+2              ; byte mask: bit 0 X, bit 1 Y
-CONFIG_DIRECTORY equ    PREF_ORIGIN+2            ; PATH_SIZE, shared directory
+SPACE_UNIT      equ     PREF_ORIGIN+1            ; byte SPACE_* display preference
+CONFIG_DIRECTORY equ    SPACE_UNIT+1            ; PATH_SIZE, shared directory
 CONFIG_PATH     equ     CONFIG_DIRECTORY+PATH_SIZE ; PATH_SIZE, file being opened
 CONFIG_RENAME   equ     CONFIG_PATH+PATH_SIZE     ; PATH_SIZE, rename destination
 CONFIG_TARGET   equ     CONFIG_RENAME+PATH_SIZE   ; PATH_SIZE, preference edit key

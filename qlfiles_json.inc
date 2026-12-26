@@ -28,7 +28,7 @@ json_decode:
         beq     .finish
 .member:
         lea     json_fields(pc),a2
-        moveq   #9,d5
+        moveq   #10,d5
         bsr     json_key
         bset    d0,d6
         bne     json_bad
@@ -48,6 +48,11 @@ json_decode:
         bset    #1,PREF_ORIGIN(a6)
         bra.s   .next
 .list:
+        cmpi.w  #9,d4
+        bne.s   .parameters
+        bsr     json_space_unit
+        bra.s   .next
+.parameters:
         cmpi.w  #8,d4
         bne.s   .favorites
         bsr     json_parameters
@@ -89,6 +94,32 @@ json_bad:
 json_result:
         movea.l a5,sp
         movem.l (sp)+,d4-d7/a2-a5
+        rts
+
+;------------------------------------------------------------------------------
+; json_space_unit
+; Input: A0 value cursor, A4 end, A5 decoder frame, A6 state. Output:
+; SPACE_UNIT set, A0 after the string. Modifies D0-D4, A0-A2, TEXT_BUFFER
+; and CCR. Unknown values abort decoding like other unsupported settings.
+;------------------------------------------------------------------------------
+json_space_unit:
+        lea     TEXT_BUFFER(a6),a2
+        moveq   #7,d4                          ; longest name is "sectors"
+        bsr     json_string
+        move.l  a0,-(sp)
+        moveq   #SPACE_AUTO,d4
+.try:
+        move.w  d4,d0
+        bsr     space_unit_name
+        lea     TEXT_BUFFER(a6),a1
+        bsr     counted_name_equal
+        tst.l   d0
+        beq.s   .found
+        dbra    d4,.try
+        bra     json_bad
+.found:
+        move.b  d4,SPACE_UNIT(a6)
+        movea.l (sp)+,a0
         rts
 
 ;------------------------------------------------------------------------------
@@ -424,7 +455,7 @@ json_hex_digit:
 json_fields:
         dc.w    .width-json_keys,.height-json_keys,.x-json_keys,.y-json_keys
         dc.w    .sidebar-json_keys,.favorites-json_keys,.hidden-json_keys
-        dc.w    .associations-json_keys,.parameters-json_keys
+        dc.w    .associations-json_keys,.parameters-json_keys,.space-json_keys
 .width: dc.b    'width',0
 .height: dc.b   'height',0
 .x:     dc.b    'x',0
@@ -434,6 +465,7 @@ json_fields:
 .hidden: dc.b   'hiddenDevices',0
 .associations: dc.b 'associations',0
 .parameters: dc.b 'parameters',0
+.space: dc.b    'spaceUnit',0
         even
 json_fav_fields:
         dc.w    .name-json_keys,.path-json_keys
@@ -488,6 +520,15 @@ json_encode:
         cmpi.w  #RECT_SIZE+2,d4
         blo.s   .number
 
+        lea     json_space_label(pc),a2
+        bsr     json_literal
+        movea.l a0,a3
+        moveq   #0,d0
+        move.b  SPACE_UNIT(a6),d0
+        bsr     space_unit_name
+        movea.l a0,a2
+        movea.l a3,a0
+        bsr     json_encode_string
         lea     json_favorites_start(pc),a2
         bsr     json_literal
         lea     FAVORITES(a6),a3
@@ -603,8 +644,10 @@ json_number_labels:
 .x:     dc.b    '  "x": ',0
 .y:     dc.b    '  "y": ',0
 .side:  dc.b    '  "sidebarWidth": ',0
+json_space_label:
+        dc.b    '  "spaceUnit": ',0
 json_favorites_start:
-        dc.b    '  "favorites": [',0
+        dc.b    ',',10,'  "favorites": [',0
 json_name_label:
         dc.b    10,'    {"name": ',0
 json_path_label:
